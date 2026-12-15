@@ -26,19 +26,19 @@ const { server, initDb } = require("./server.js");
   const token = r.j.token;
   console.log("✓ 註冊自訂帳號、初始墨水 35");
 
-  r = await call("/api/write", { char: "天" }, token);
-  assert.equal(r.status, 200); assert.equal(r.j.me.ink, 34); assert.equal(r.j.me.totalChars, 1);
-  console.log("✓ 落一字、墨水 -1");
+  r = await call("/api/write", { text: "天下初定" }, token);
+  assert.equal(r.status, 200); assert.equal(r.j.me.ink, 31); assert.equal(r.j.me.totalChars, 4);
+  console.log("✓ 一句落筆、墨水照字數扣");
 
-  r = await call("/api/write", { char: "下" }, token);
+  r = await call("/api/write", { text: "再寫一句" }, token);
   assert.equal(r.status, 429, "5 秒冷卻由後端擋下");
-  console.log("✓ 5 秒內第二字被後端擋下（429）");
+  console.log("✓ 落筆後 5 秒內不能再寫（429）");
 
-  r = await call("/api/write", { char: "天下" }, token);
-  assert.equal(r.status, 400, "一次一字");
-  r = await call("/api/write", { char: "字" }); // 未登入
+  r = await call("/api/write", { text: "字".repeat(51) }, token);
+  assert.equal(r.status, 400, "一句上限 50 字");
+  r = await call("/api/write", { text: "未登入" }); // 未登入
   assert.equal(r.status, 401);
-  console.log("✓ 一次一字、未登入不能寫");
+  console.log("✓ 一句上限 50 字、未登入不能寫");
 
   r = await call("/api/promo", { yt: "https://youtube.com/@test", ig: "", slogan: "hi" }, token);
   assert.equal(r.status, 403, "未滿 10 字不能宣傳");
@@ -46,9 +46,9 @@ const { server, initDb } = require("./server.js");
 
   r = await call("/api/state?country=" + encodeURIComponent("天衡帝國"), null, token);
   assert.equal(r.j.leaderboard[0].displayName, "測試史官");
-  assert.equal(r.j.country.totalChars, 1);
-  assert.equal(r.j.country.toNextYear, 99);
-  console.log("✓ 排行榜、年份進度（再 99 字推進一年）");
+  assert.equal(r.j.country.totalChars, 4);
+  assert.equal(r.j.country.toNextYear, 96);
+  console.log("✓ 排行榜、年份進度（再 96 字推進一年）");
 
   // 直接驗年份推進公式：100 字 = +1 年
   const { RULES } = require("./server.js");

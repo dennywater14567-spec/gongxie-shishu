@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>共寫史書 — 所有人共同編寫的歷史</title>
-<meta name="description" content="架空歷史共寫：選一個虛構國度，每 5 秒落一字，用墨水共同寫下架空史書。每 100 字，架空曆推進一年。">
+<meta name="description" content="架空歷史共寫：選一個虛構國度，打一句落筆，5 秒後才能再落筆，用墨水共同寫下架空史書。每 100 字，架空曆推進一年。">
 <style>
 :root{--paper:#f4ead2;--paper2:#eaddba;--ink:#2b2118;--red:#9e2b25;--gold:#b8862b;--muted:#7a6a52;--card:#fbf5e3;--line:#d8c69a}
 *{box-sizing:border-box}body{margin:0;font-family:"Noto Serif TC","Songti TC",serif;background:radial-gradient(1200px 600px at 50% -100px,#fff8e1,var(--paper));color:var(--ink)}
@@ -31,7 +31,7 @@ main{max-width:1060px;margin:0 auto;padding:12px 14px 90px;display:grid;grid-tem
 #chronicle span.mine{color:var(--red);font-weight:700}
 #charInfo{font-size:13px;color:var(--muted);min-height:20px}
 .writeRow{display:flex;gap:10px;align-items:center;margin-top:10px}
-#charInput{width:76px;height:64px;font-size:34px;text-align:center;font-family:inherit;border:2px solid var(--gold);border-radius:12px;background:#fffdf4;color:var(--ink)}
+#charInput{flex:1;min-width:0;height:64px;font-size:20px;padding:0 14px;font-family:inherit;border:2px solid var(--gold);border-radius:12px;background:#fffdf4;color:var(--ink)}
 button.act{flex:1;height:64px;font:inherit;font-size:20px;letter-spacing:.3em;border:0;border-radius:12px;background:var(--red);color:#fff;cursor:pointer}
 button.act:disabled{background:#c9b896;cursor:not-allowed}
 button.ghost{font:inherit;border:1px solid var(--line);background:#fffdf4;border-radius:10px;padding:9px 14px;cursor:pointer}
@@ -77,10 +77,10 @@ label{font-size:13px;color:var(--muted)}
     <div id="chronicle">載入史書中…</div>
     <div id="charInfo">點任何一個字，可以看是誰寫的。</div>
     <div class="writeRow">
-      <input id="charInput" maxlength="2" placeholder="字" autocomplete="off">
+      <input id="charInput" maxlength="60" placeholder="打一句話，例如：架空曆元年，天衡帝國建都於雲京。" autocomplete="off">
       <button class="act" id="writeBtn">落筆</button>
     </div>
-    <div style="font-size:13px;color:var(--muted);margin-top:8px" id="writeHint">每 5 秒只能寫一個字，每字耗 1 墨水。</div>
+    <div style="font-size:13px;color:var(--muted);margin-top:8px" id="writeHint">打一整句落筆（上限 50 字），落筆後 5 秒才能再寫；每字耗 1 墨水。</div>
   </section>
 
   <aside class="side">
@@ -106,7 +106,7 @@ label{font-size:13px;color:var(--muted)}
       <h2>大規則</h2>
       一、這是<b>架空歷史</b>，不是真實歷史：國度、人物、事件皆為虛構，從架空曆元年開始，每個虛構國度一本史書，所有人共同編寫。<br>
       二、一個國家每寫滿 <b>100 字</b>，年份推進 1 年；本國第一名是<b>皇帝</b>，能下詔令、刪字治國。<br>
-      三、每 <b>5 秒</b>才能寫一個字（後端判定，防止內容暴走）。<br>
+      三、一次打<b>一整句</b>落筆（上限 50 字），落筆後 <b>5 秒</b>才能再次落筆（後端判定，防止內容暴走）。<br>
       四、不能無限寫：初始墨水 <b>35</b>，每字耗 1，每天 <b>00:00</b> 恢復；宣傳每日補 10，上限 <b>65</b>。<br>
       五、史書裡不能寫網址；宣傳要填 YT / IG 網址，走宣傳欄。<br>
       六、要寫先註冊帳號（自訂帳號與名稱），不用 Google。
@@ -221,7 +221,7 @@ function renderMe(){
     $("meBody").innerHTML=`尚未登入。註冊自訂帳號就能落筆，不用 Google。<br><br>
       <button class="ghost" id="loginBtn" style="width:100%">註冊 / 登入</button>`;
     $("loginBtn").onclick=()=>openAuth("register");
-    $("writeHint").textContent="登入後才能落筆。每 5 秒一個字，每字耗 1 墨水。";
+    $("writeHint").textContent="登入後才能落筆。打一整句（上限 50 字），落筆後 5 秒才能再寫，每字耗 1 墨水。";
     return;
   }
   cooldownUntil=me.cooldownUntil||0;
@@ -268,19 +268,21 @@ function tickCooldown(){
   else{btn.disabled=false;btn.textContent="落筆"}
 }
 async function doWrite(){
-  const ch=$("charInput").value.trim();
+  const text=$("charInput").value.replace(/\s+/g,"");
   if(!state.me){openAuth("register");return}
-  if([...ch].length!==1){toast("一次只能寫一個字");return}
+  if(!text){toast("先打一句話再落筆");return}
+  if([...text].length>50){toast("一句最多 50 字");return}
   if(demo){
     const d=Demo.load();const u=d.user;
     if(Date.now()-u.lastWriteAt<5000){toast("還沒滿 5 秒");return}
-    if(u.ink<1){toast("墨水用完了，明天 00:00 恢復");return}
-    u.ink--;u.totalChars++;u.lastWriteAt=Date.now();
-    d.entries.push({id:d.entries.length+1,country:u.country,char:ch,displayName:u.displayName,at:Date.now(),system:false});
+    const cost=[...text].length;
+    if(u.ink<cost){toast(`墨水不夠：這句要 ${cost} 墨水，你剩 ${u.ink}`);return}
+    u.ink-=cost;u.totalChars+=cost;u.lastWriteAt=Date.now();
+    for(const ch of text)d.entries.push({id:d.entries.length+1,country:u.country,char:ch,displayName:u.displayName,at:Date.now(),system:false});
     Demo.save(d);viewCountry=u.country;$("charInput").value="";await load();toast("已落筆（本機試寫）");return;
   }
   try{
-    const j=await api("/api/write",{char:ch});
+    const j=await api("/api/write",{text});
     $("charInput").value="";viewCountry=state.me.country;
     if(j.yearAdvanced)toast(`🎉 ${viewCountry}寫滿 100 字，進入架空曆 ${j.country.year} 年！`);
     await load();

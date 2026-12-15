@@ -19,10 +19,12 @@ const RULES = {
   charsPerYear: 100,   // 一個國家每 100 字，年份 +1
   promoInkBonus: 10,   // 每日宣傳 +10 墨水（上限 65）
   promoMinChars: 10,   // 寫滿 10 字才能宣傳
+  maxSentenceChars: 50, // 一次落筆一句，上限 50 字
 };
 const PRESET_COUNTRIES = ["天衡帝國", "霧海聯邦", "熾炎聯邦", "蒼瀾王國", "玄霜公國", "赤砂汗國", "青冥共和國", "星隕帝國", "潮汐群島", "嶽山王朝", "幽蘭公國", "鐵壁聯邦", "流火王國", "雪原部落聯盟", "珊瑚海國", "暮光帝國", "風暴公國", "玉京王朝", "荒原汗國", "雲海仙國"];
 const LEGACY_REAL_COUNTRIES = ["台灣","中國","日本","韓國","美國","英國","法國","德國","印度","越南","泰國","菲律賓","印尼","馬來西亞","新加坡","香港","澳門","加拿大","澳洲","巴西"];
 const BANNED = ["http://","https://","www."]; // 史書裡不放網址，宣傳走宣傳欄
+const isRealCountry = name => LEGACY_REAL_COUNTRIES.includes(String(name||"").trim());
 
 // ---------- storage ----------
 // Two modes:
@@ -95,6 +97,12 @@ async function initDb() {
     }
     db.fictionalV2 = true;
   }
+  // 每次啟動都清掉真實國家：自訂國家曾可繞過遷移重新建出（如「中國」空史書）
+  for (const n of LEGACY_REAL_COUNTRIES) {
+    if (db.countries[n]) { delete db.countries[n]; delete db.edicts[n];
+      db.entries = db.entries.filter(e => e.country !== n); }
+  }
+  for (const u of Object.values(db.users)) if (isRealCountry(u.country)) u.country = PRESET_COUNTRIES[0];
   PRESET_COUNTRIES.forEach(ensureCountry);
   saveDb();
 }
@@ -220,7 +228,8 @@ async function api(req, res, url) {
   const me = authUser(req);
 
   if (url.pathname === "/api/state" && req.method === "GET") {
-    const country = url.searchParams.get("country") || me?.country || "天衡帝國";
+    const asked = url.searchParams.get("country");
+    const country = (asked && !isRealCountry(asked)) ? asked : (me?.country || "天衡帝國");
     const stats = countryStats(country);
     const entries = countryEntries(country).slice(-3000)
       .map(e => ({ id: e.id, char: e.char, displayName: e.displayName, at: e.at, system: !!e.system }));
@@ -239,6 +248,7 @@ async function api(req, res, url) {
     if (!/^[a-z0-9_]{3,20}$/.test(u)) return send(res, 400, { error: "帳號要 3–20 個英文小寫、數字或底線" });
     if (!dn) return send(res, 400, { error: "要填顯示名稱" });
     if (String(password || "").length < 6) return send(res, 400, { error: "密碼至少 6 個字" });
+    if (isRealCountry(ctry)) return send(res, 400, { error: "這是架空歷史，請選虛構國度，或自訂一個架空國家" });
     if (db.users[u]) return send(res, 409, { error: "這個帳號已經有人用了" });
     ensureCountry(ctry);
     const { salt, hash } = hashPassword(String(password));
@@ -259,26 +269,27 @@ async function api(req, res, url) {
   const body = req.method === "POST" ? await readBody(req) : {};
 
   if (url.pathname === "/api/write" && req.method === "POST") {
-    const chars = graphemes(String(body.char || "").trim());
-    if (chars.length !== 1) return send(res, 400, { error: "一次只能寫一個字" });
-    const ch = chars[0];
-    if (/\s/.test(ch)) return send(res, 400, { error: "不能寫空白" });
+    // 一次打一整句落筆，落筆後冷卻 5 秒；墨水照字數扣
+    const text = String(body.text ?? body.char ?? "").replace(/\s+/g, "");
+    const chars = graphemes(text);
+    if (!chars.length) return send(res, 400, { error: "先打一句話再落筆" });
+    if (chars.length > RULES.maxSentenceChars) return send(res, 400, { error: `一句最多 ${RULES.maxSentenceChars} 字，你打了 ${chars.length} 字` });
     const wait = me.lastWriteAt + RULES.cooldownMs - now();
-    if (wait > 0) return send(res, 429, { error: `還要等 ${(wait / 1000).toFixed(1)} 秒才能落筆`, waitMs: wait });
-    if (me.ink < RULES.inkCostPerChar) return send(res, 403, { error: "墨水用完了，明天 00:00 恢復，或用宣傳補墨" });
+    if (wait > 0) return send(res, 429, { error: `還要等 ${(wait / 1000).toFixed(1)} 秒才能再次落筆`, waitMs: wait });
+    const cost = chars.length * RULES.inkCostPerChar;
+    if (me.ink < cost) return send(res, 403, { error: `墨水不夠：這句 ${chars.length} 字要 ${cost} 墨水，你剩 ${me.ink}。明天 00:00 恢復，或用宣傳補墨` });
     const recent = countryEntries(me.country).slice(-12).map(e => e.char).join("");
-    if (BANNED.some(b => (recent + ch).toLowerCase().includes(b))) return send(res, 400, { error: "史書裡不能寫網址，宣傳請用宣傳欄" });
-    const myRecent = db.entries.filter(e => e.username === me.username).slice(-4);
-    if (myRecent.length === 4 && myRecent.every(e => e.char === ch)) return send(res, 400, { error: "同一個字連寫太多次了，換個字吧（防止內容暴走）" });
+    if (BANNED.some(b => (recent + text).toLowerCase().includes(b))) return send(res, 400, { error: "史書裡不能寫網址，宣傳請用宣傳欄" });
+    if (chars.length >= 5 && chars.every(c => c === chars[0])) return send(res, 400, { error: "同一個字連寫太多次了，換句話吧（防止內容暴走）" });
     const before = countryStats(me.country);
-    const entry = { id: ++db.seq, country: me.country, char: ch, username: me.username, displayName: me.displayName, at: now(), system: false, hidden: false, reports: [] };
-    db.entries.push(entry);
-    me.ink -= RULES.inkCostPerChar;
-    me.totalChars += 1;
-    me.lastWriteAt = now();
+    const at = now();
+    for (const ch of chars) db.entries.push({ id: ++db.seq, country: me.country, char: ch, username: me.username, displayName: me.displayName, at, system: false, hidden: false, reports: [] });
+    me.ink -= cost;
+    me.totalChars += chars.length;
+    me.lastWriteAt = at;
     saveDb();
     const after = countryStats(me.country);
-    return send(res, 200, { entry: { id: entry.id, char: ch, displayName: me.displayName, at: entry.at }, me: publicUser(me), country: after, yearAdvanced: after.year > before.year });
+    return send(res, 200, { text, chars: chars.length, me: publicUser(me), country: after, yearAdvanced: after.year > before.year });
   }
 
   if (url.pathname === "/api/promo" && req.method === "POST") {
@@ -331,6 +342,7 @@ async function api(req, res, url) {
   if (url.pathname === "/api/country" && req.method === "POST") {
     const ctry = String(body.country || "").trim().slice(0, 12);
     if (!ctry) return send(res, 400, { error: "要填國家" });
+    if (isRealCountry(ctry)) return send(res, 400, { error: "這是架空歷史，請選虛構國度，或自訂一個架空國家" });
     ensureCountry(ctry);
     me.country = ctry; saveDb();
     return send(res, 200, { me: publicUser(me) });
