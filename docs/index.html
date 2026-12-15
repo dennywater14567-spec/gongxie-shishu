@@ -29,6 +29,9 @@ main{max-width:1060px;margin:0 auto;padding:12px 14px 90px;display:grid;grid-tem
 #chronicle span:hover{background:#f3dfae}
 #chronicle span.sys{color:var(--muted)}
 #chronicle span.mine{color:var(--red);font-weight:700}
+#chronicle .line{padding:7px 2px;border-bottom:1px dashed #e3d3ac}
+#chronicle .line:last-child{border-bottom:none}
+#chronicle .by{font-size:13px;color:var(--muted);letter-spacing:0;margin-left:8px;white-space:nowrap}
 #charInfo{font-size:13px;color:var(--muted);min-height:20px}
 .writeRow{display:flex;gap:10px;align-items:center;margin-top:10px}
 #charInput{flex:1;min-width:0;height:64px;font-size:20px;padding:0 14px;font-family:inherit;border:2px solid var(--gold);border-radius:12px;background:#fffdf4;color:var(--ink)}
@@ -202,7 +205,18 @@ function render(){
   $("yearHint").textContent=`再寫 ${c.toNextYear} 字，${c.name}就進入架空曆 ${c.year+1} 年`;
   if(c.edict){$("edict").style.display="block";$("edict").innerHTML=`📜 <b>皇帝詔令</b>（${esc(c.edict.by)}）：${esc(c.edict.text)}`}else $("edict").style.display="none";
   const myName=state.me?.displayName;
-  $("chronicle").innerHTML=state.entries.map(e=>`<span class="${e.system?"sys":e.displayName===myName?"mine":""}" data-id="${e.id}" data-by="${esc(e.displayName)}" data-at="${e.at}">${esc(e.char)}</span>`).join("")||"（尚無文字）";
+  // 一行一行寫：每次落筆的一句話獨立成一行
+  const lines=[];
+  for(const e of state.entries){
+    const last=lines[lines.length-1];
+    const sameSentence=last&&last[0].system===e.system&&last[0].displayName===e.displayName&&(e.system||Math.abs(e.at-last[last.length-1].at)<2000);
+    if(sameSentence)last.push(e);else lines.push([e]);
+  }
+  $("chronicle").innerHTML=lines.map(line=>{
+    const head=line[0];
+    const spans=line.map(e=>`<span class="${e.system?"sys":e.displayName===myName?"mine":""}" data-id="${e.id}" data-by="${esc(e.displayName)}" data-at="${e.at}">${esc(e.char)}</span>`).join("");
+    return `<div class="line">${spans}${head.system?"":`<span class="by">— ${esc(head.displayName)}</span>`}</div>`;
+  }).join("")||"（尚無文字）";
   document.querySelectorAll("#chronicle span").forEach(s=>s.onclick=()=>{
     const d=new Date(+s.dataset.at);
     $("charInfo").innerHTML=`「${esc(s.textContent)}」由 <b>${esc(s.dataset.by)}</b> 於 ${d.toLocaleString("zh-TW")} 寫下。`+
