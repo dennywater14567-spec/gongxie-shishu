@@ -46,7 +46,7 @@ function startBackend(mockPort) {
   };
 
   let { child, port } = await startBackend(mockPort);
-  let r = await call(port, "/api/register", { username: "persist1", displayName: "持久史官", password: "secret1", country: "台灣" });
+  let r = await call(port, "/api/register", { username: "persist1", displayName: "持久史官", password: "secret1", country: "天衡帝國" });
   assert.equal(r.status, 200, JSON.stringify(r.j));
   r = await call(port, "/api/write", { char: "永" }, r.j.token);
   assert.equal(r.status, 200);
@@ -57,7 +57,7 @@ function startBackend(mockPort) {
   await new Promise(res => setTimeout(res, 300));
 
   ({ child, port } = await startBackend(mockPort));
-  r = await call(port, "/api/state?country=" + encodeURIComponent("台灣"));
+  r = await call(port, "/api/state?country=" + encodeURIComponent("天衡帝國"));
   assert.ok(r.j.entries.some(e => e.char === "永"), "重啟後史書還在");
   assert.equal(r.j.leaderboard[0].displayName, "持久史官");
   console.log("✓ 後端重啟後史書與排行榜還在");

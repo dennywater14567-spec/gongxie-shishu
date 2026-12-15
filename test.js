@@ -15,12 +15,12 @@ const { server, initDb } = require("./server.js");
     return { status: r.status, j: await r.json() };
   };
 
-  let r = await call("/api/state?country=" + encodeURIComponent("台灣"));
+  let r = await call("/api/state?country=" + encodeURIComponent("天衡帝國"));
   assert.equal(r.status, 200); assert.ok(r.j.entries.length > 0, "開卷語");
-  assert.equal(r.j.country.year, new Date().getFullYear());
-  console.log("✓ 史書載入、當前年份", r.j.country.year);
+  assert.equal(r.j.country.year, 1);
+  console.log("✓ 架空史書載入、架空曆", r.j.country.year, "年");
 
-  r = await call("/api/register", { username: "tester1", displayName: "測試史官", password: "secret1", country: "台灣" });
+  r = await call("/api/register", { username: "tester1", displayName: "測試史官", password: "secret1", country: "天衡帝國" });
   assert.equal(r.status, 200, JSON.stringify(r.j));
   assert.equal(r.j.me.ink, 35, "初始墨水 35");
   const token = r.j.token;
@@ -44,7 +44,7 @@ const { server, initDb } = require("./server.js");
   assert.equal(r.status, 403, "未滿 10 字不能宣傳");
   console.log("✓ 未滿 10 字不能宣傳");
 
-  r = await call("/api/state?country=" + encodeURIComponent("台灣"), null, token);
+  r = await call("/api/state?country=" + encodeURIComponent("天衡帝國"), null, token);
   assert.equal(r.j.leaderboard[0].displayName, "測試史官");
   assert.equal(r.j.country.totalChars, 1);
   assert.equal(r.j.country.toNextYear, 99);

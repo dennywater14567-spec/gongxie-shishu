@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>共寫史書 — 所有人共同編寫的歷史</title>
-<meta name="description" content="選一個國家，每 5 秒落一字，用墨水共同寫下屬於你們的史書。每 100 字，國家年份推進一年。">
+<meta name="description" content="架空歷史共寫：選一個虛構國度，每 5 秒落一字，用墨水共同寫下架空史書。每 100 字，架空曆推進一年。">
 <style>
 :root{--paper:#f4ead2;--paper2:#eaddba;--ink:#2b2118;--red:#9e2b25;--gold:#b8862b;--muted:#7a6a52;--card:#fbf5e3;--line:#d8c69a}
 *{box-sizing:border-box}body{margin:0;font-family:"Noto Serif TC","Songti TC",serif;background:radial-gradient(1200px 600px at 50% -100px,#fff8e1,var(--paper));color:var(--ink)}
@@ -61,14 +61,14 @@ label{font-size:13px;color:var(--muted)}
 <body>
 <header>
   <h1>共寫史書</h1>
-  <div class="sub">所有人共同編寫 · 一國一史 · 每 100 字推進一年</div>
+  <div class="sub">架空歷史 · 所有人共同編寫 · 一國一史 · 每 100 字推進一年</div>
   <div id="modeBanner"></div>
 </header>
 <main>
   <section class="card">
     <div class="countries" id="countries"></div>
     <div class="yearRow">
-      <div class="year"><span id="cName">台灣</span> · 西元 <b id="cYear">—</b> 年</div>
+      <div class="year"><span id="cName">天衡帝國</span> · 架空曆 <b id="cYear">—</b> 年</div>
       <div id="cMeta" style="color:var(--muted);font-size:13px"></div>
     </div>
     <div class="progress"><i id="yearProg" style="width:0%"></i></div>
@@ -104,7 +104,7 @@ label{font-size:13px;color:var(--muted)}
     </section>
     <section class="card rules">
       <h2>大規則</h2>
-      一、從當前年份開始，每個國家一本史書，所有人共同編寫。<br>
+      一、這是<b>架空歷史</b>，不是真實歷史：國度、人物、事件皆為虛構，從架空曆元年開始，每個虛構國度一本史書，所有人共同編寫。<br>
       二、一個國家每寫滿 <b>100 字</b>，年份推進 1 年；本國第一名是<b>皇帝</b>，能下詔令、刪字治國。<br>
       三、每 <b>5 秒</b>才能寫一個字（後端判定，防止內容暴走）。<br>
       四、不能無限寫：初始墨水 <b>35</b>，每字耗 1，每天 <b>00:00</b> 恢復；宣傳每日補 10，上限 <b>65</b>。<br>
@@ -120,7 +120,7 @@ label{font-size:13px;color:var(--muted)}
   <div id="regFields">
     <label>顯示名稱（會出現在排行榜與史書）</label><input id="aName">
     <label>歸屬國家（寫這國的史書；也可以自訂新國家）</label>
-    <input id="aCountry" list="countryList" value="台灣"><datalist id="countryList"></datalist>
+    <input id="aCountry" list="countryList" value="天衡帝國"><datalist id="countryList"></datalist>
   </div>
   <label>密碼（至少 6 字）</label><input id="aPass" type="password" autocomplete="current-password">
   <button class="act" id="authGo" style="width:100%;height:52px">註冊並落筆</button>
@@ -143,7 +143,8 @@ label{font-size:13px;color:var(--muted)}
 const $=id=>document.getElementById(id);
 const API=(window.API_BASE||"").replace(/\/$/,"");
 let token=localStorage.getItem("gongxie_token")||"";
-let state=null, viewCountry=localStorage.getItem("gongxie_country")||"台灣";
+let state=null, viewCountry=localStorage.getItem("gongxie_country")||"天衡帝國";
+if(["台灣","中國","日本","韓國","美國","英國","法國","德國","印度","越南","泰國","菲律賓","印尼","馬來西亞","新加坡","香港","澳門","加拿大","澳洲","巴西"].includes(viewCountry))viewCountry="天衡帝國";
 let boardMode="global", demo=false, cooldownUntil=0;
 
 // ---------- 本機試寫模式（只有後端連不上時，例如 GitHub Pages 尚未接後端） ----------
@@ -151,13 +152,13 @@ const Demo={
   load(){try{return JSON.parse(localStorage.getItem("gongxie_demo"))||null}catch{return null}},
   save(d){localStorage.setItem("gongxie_demo",JSON.stringify(d))},
   fresh(){const y=new Date().getFullYear();const d={user:null,entries:[],countries:{}};
-    for(const n of["台灣","中國","日本","韓國","美國","英國"])d.countries[n]={name:n,startYear:y};
-    for(const n in d.countries)for(const ch of `西元${y}年，${n}史書開卷，眾人共寫。`)d.entries.push({id:d.entries.length+1,country:n,char:ch,displayName:"史官",at:Date.now(),system:true});
+    for(const n of["天衡帝國","霧海聯邦","熾炎聯邦","蒼瀾王國","玄霜公國","赤砂汗國"])d.countries[n]={name:n,startYear:1};
+    for(const n in d.countries)for(const ch of `架空曆元年，${n}史書開卷，眾人共寫架空歷史。`)d.entries.push({id:d.entries.length+1,country:n,char:ch,displayName:"史官",at:Date.now(),system:true});
     return d},
   state(country){let d=this.load()||this.fresh();this.save(d);
     const ents=d.entries.filter(e=>e.country===country);
     const written=ents.filter(e=>!e.system);
-    const c=d.countries[country]||{name:country,startYear:new Date().getFullYear()};
+    const c=d.countries[country]||{name:country,startYear:1};
     const by={};written.forEach(e=>by[e.displayName]=(by[e.displayName]||0)+1);
     const ranking=Object.entries(by).map(([displayName,chars])=>({displayName,chars,username:displayName})).sort((a,b)=>b.chars-a.chars);
     return {rules:{inkStart:35,inkMax:65,cooldownMs:5000,charsPerYear:100},
@@ -198,7 +199,7 @@ function render(){
   $("cName").textContent=c.name;$("cYear").textContent=c.year;
   $("cMeta").textContent=`共 ${c.totalChars} 字`+(c.emperor?` · 皇帝：${c.emperor.displayName}`:" · 尚無皇帝（本國第一且滿 10 字者登基）");
   $("yearProg").style.width=((c.totalChars%100))+"%";
-  $("yearHint").textContent=`再寫 ${c.toNextYear} 字，${c.name}就進入西元 ${c.year+1} 年`;
+  $("yearHint").textContent=`再寫 ${c.toNextYear} 字，${c.name}就進入架空曆 ${c.year+1} 年`;
   if(c.edict){$("edict").style.display="block";$("edict").innerHTML=`📜 <b>皇帝詔令</b>（${esc(c.edict.by)}）：${esc(c.edict.text)}`}else $("edict").style.display="none";
   const myName=state.me?.displayName;
   $("chronicle").innerHTML=state.entries.map(e=>`<span class="${e.system?"sys":e.displayName===myName?"mine":""}" data-id="${e.id}" data-by="${esc(e.displayName)}" data-at="${e.at}">${esc(e.char)}</span>`).join("")||"（尚無文字）";
@@ -239,7 +240,7 @@ function renderMe(){
   $("logoutBtn").onclick=()=>{token="";localStorage.removeItem("gongxie_token");if(demo){const d=Demo.load();if(d){d.user=null;Demo.save(d)}}load()};
   $("switchCountry").onclick=async()=>{
     const c=prompt("要歸屬哪個國家？（可以自訂新國家）",me.country);if(!c)return;
-    if(demo){const d=Demo.load();d.user.country=c.trim();if(!d.countries[c.trim()])d.countries[c.trim()]={name:c.trim(),startYear:new Date().getFullYear()};Demo.save(d);viewCountry=c.trim();load();return}
+    if(demo){const d=Demo.load();d.user.country=c.trim();if(!d.countries[c.trim()])d.countries[c.trim()]={name:c.trim(),startYear:1};Demo.save(d);viewCountry=c.trim();load();return}
     try{await api("/api/country",{country:c});viewCountry=c.trim();load();toast("已改歸屬 "+c)}catch(e){toast(e.message)}
   };
   const eb=$("edictBtn");if(eb)eb.onclick=async()=>{try{await api("/api/edict",{text:$("edictInput").value});toast("詔令已下");load()}catch(e){toast(e.message)}};
@@ -281,7 +282,7 @@ async function doWrite(){
   try{
     const j=await api("/api/write",{char:ch});
     $("charInput").value="";viewCountry=state.me.country;
-    if(j.yearAdvanced)toast(`🎉 ${viewCountry}寫滿 100 字，進入西元 ${j.country.year} 年！`);
+    if(j.yearAdvanced)toast(`🎉 ${viewCountry}寫滿 100 字，進入架空曆 ${j.country.year} 年！`);
     await load();
   }catch(e){toast(e.message);load()}
 }
@@ -304,9 +305,9 @@ $("authGo").onclick=async()=>{
   if(demo){
     const d=Demo.load()||Demo.fresh();
     if(authMode==="register"){
-      const dn=$("aName").value.trim(),ctry=$("aCountry").value.trim()||"台灣";
+      const dn=$("aName").value.trim(),ctry=$("aCountry").value.trim()||"天衡帝國";
       if(!dn)return toast("要填顯示名稱");
-      if(!d.countries[ctry])d.countries[ctry]={name:ctry,startYear:new Date().getFullYear()};
+      if(!d.countries[ctry])d.countries[ctry]={name:ctry,startYear:1};
       d.user={username,displayName:dn,country:ctry,ink:35,totalChars:0,lastWriteAt:0,promo:null};
       viewCountry=ctry;
     }else if(!d.user)return toast("本機試寫還沒有帳號，先註冊");
@@ -314,7 +315,7 @@ $("authGo").onclick=async()=>{
   }
   try{
     const j=authMode==="register"
-      ?await api("/api/register",{username,displayName:$("aName").value.trim(),password,country:$("aCountry").value.trim()||"台灣"})
+      ?await api("/api/register",{username,displayName:$("aName").value.trim(),password,country:$("aCountry").value.trim()||"天衡帝國"})
       :await api("/api/login",{username,password});
     token=j.token;localStorage.setItem("gongxie_token",token);
     viewCountry=j.me.country;$("authModal").classList.remove("open");

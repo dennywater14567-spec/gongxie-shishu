@@ -20,7 +20,8 @@ const RULES = {
   promoInkBonus: 10,   // 每日宣傳 +10 墨水（上限 65）
   promoMinChars: 10,   // 寫滿 10 字才能宣傳
 };
-const PRESET_COUNTRIES = ["台灣","中國","日本","韓國","美國","英國","法國","德國","印度","越南","泰國","菲律賓","印尼","馬來西亞","新加坡","香港","澳門","加拿大","澳洲","巴西"];
+const PRESET_COUNTRIES = ["天衡帝國", "霧海聯邦", "熾炎聯邦", "蒼瀾王國", "玄霜公國", "赤砂汗國", "青冥共和國", "星隕帝國", "潮汐群島", "嶽山王朝", "幽蘭公國", "鐵壁聯邦", "流火王國", "雪原部落聯盟", "珊瑚海國", "暮光帝國", "風暴公國", "玉京王朝", "荒原汗國", "雲海仙國"];
+const LEGACY_REAL_COUNTRIES = ["台灣","中國","日本","韓國","美國","英國","法國","德國","印度","越南","泰國","菲律賓","印尼","馬來西亞","新加坡","香港","澳門","加拿大","澳洲","巴西"];
 const BANNED = ["http://","https://","www."]; // 史書裡不放網址，宣傳走宣傳欄
 
 // ---------- storage ----------
@@ -80,7 +81,18 @@ async function initDb() {
     catch { db = emptyDb(); }
     console.log("storage: local file", DB_FILE);
   }
+  if (!db.fictionalV2) { // 真實國家 -> 架空國度遷移（只跑一次）
+    const legacy = new Set(LEGACY_REAL_COUNTRIES);
+    db.entries = db.entries.filter(e => !legacy.has(e.country));
+    for (const n of legacy) { delete db.countries[n]; delete db.edicts[n]; }
+    for (const u of Object.values(db.users)) {
+      if (legacy.has(u.country)) u.country = PRESET_COUNTRIES[0];
+      u.totalChars = db.entries.filter(e => e.username === u.username && !e.hidden).length;
+    }
+    db.fictionalV2 = true;
+  }
   PRESET_COUNTRIES.forEach(ensureCountry);
+  saveDb();
 }
 
 // ---------- helpers ----------
@@ -110,9 +122,9 @@ function authUser(req) {
 }
 function ensureCountry(name) {
   if (!db.countries[name]) {
-    db.countries[name] = { name, startYear: new Date().getFullYear(), createdAt: now() };
+    db.countries[name] = { name, startYear: 1, createdAt: now() }; // 架空曆元年起
     // 開卷語（系統字，不計入排行榜與年份）
-    for (const ch of `西元${db.countries[name].startYear}年，${name}史書開卷，眾人共寫。`) {
+    for (const ch of `架空曆元年，${name}史書開卷，眾人共寫架空歷史。`) {
       db.entries.push({ id: ++db.seq, country: name, char: ch, username: null, displayName: "史官", at: now(), system: true, hidden: false, reports: [] });
     }
     saveDb();
@@ -199,7 +211,7 @@ async function api(req, res, url) {
   const me = authUser(req);
 
   if (url.pathname === "/api/state" && req.method === "GET") {
-    const country = url.searchParams.get("country") || me?.country || "台灣";
+    const country = url.searchParams.get("country") || me?.country || "天衡帝國";
     const stats = countryStats(country);
     const entries = countryEntries(country).slice(-3000)
       .map(e => ({ id: e.id, char: e.char, displayName: e.displayName, at: e.at, system: !!e.system }));
@@ -214,7 +226,7 @@ async function api(req, res, url) {
     const { username, displayName, password, country } = await readBody(req);
     const u = String(username || "").trim().toLowerCase();
     const dn = String(displayName || "").trim().slice(0, 20);
-    const ctry = String(country || "台灣").trim().slice(0, 12) || "台灣";
+    const ctry = String(country || "天衡帝國").trim().slice(0, 12) || "天衡帝國";
     if (!/^[a-z0-9_]{3,20}$/.test(u)) return send(res, 400, { error: "帳號要 3–20 個英文小寫、數字或底線" });
     if (!dn) return send(res, 400, { error: "要填顯示名稱" });
     if (String(password || "").length < 6) return send(res, 400, { error: "密碼至少 6 個字" });
