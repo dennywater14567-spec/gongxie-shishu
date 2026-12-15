@@ -38,7 +38,11 @@ let db = emptyDb();
 let saveTimer = null;
 let saveChain = Promise.resolve();
 function supabaseHeaders(extra = {}) {
-  return { apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY, "Content-Type": "application/json", ...extra };
+  // Legacy service_role keys are JWTs (apikey + Bearer). New sb_secret_ keys
+  // go in the apikey header only.
+  const h = { apikey: SUPABASE_KEY, "Content-Type": "application/json", ...extra };
+  if (!SUPABASE_KEY.startsWith("sb_")) h.Authorization = "Bearer " + SUPABASE_KEY;
+  return h;
 }
 async function loadRemoteDb() {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/gongxie_store?id=eq.main&select=data`, { headers: supabaseHeaders() });
