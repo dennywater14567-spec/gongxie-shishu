@@ -7,8 +7,4 @@ services:
     startCommand: node server.js
     envVars:
       - key: DATA_DIR
-        value: /data
-    disk:
-      name: data
-      mountPath: /data
-      sizeGB: 1
+        value: /tmp/gongxie-data
