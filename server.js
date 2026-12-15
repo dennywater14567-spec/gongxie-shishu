@@ -24,20 +24,59 @@ const PRESET_COUNTRIES = ["台灣","中國","日本","韓國","美國","英國",
 const BANNED = ["http://","https://","www."]; // 史書裡不放網址，宣傳走宣傳欄
 
 // ---------- storage ----------
-function loadDb() {
-  try { return JSON.parse(fs.readFileSync(DB_FILE, "utf8")); }
-  catch { return { users: {}, sessions: {}, entries: [], countries: {}, edicts: {}, seq: 0 }; }
-}
-let db = loadDb();
+// Two modes:
+// 1) Supabase (recommended for free hosting): set SUPABASE_URL +
+//    SUPABASE_SERVICE_KEY in the backend's env. The whole state is one
+//    jsonb row in table gongxie_store. The service key lives ONLY in
+//    backend env vars, never in the frontend or the repo.
+// 2) Local file data/db.json (default, for local runs / paid disk).
+const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || "";
+const USE_SUPABASE = !!(SUPABASE_URL && SUPABASE_KEY);
+const emptyDb = () => ({ users: {}, sessions: {}, entries: [], countries: {}, edicts: {}, seq: 0 });
+let db = emptyDb();
 let saveTimer = null;
+let saveChain = Promise.resolve();
+function supabaseHeaders(extra = {}) {
+  return { apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY, "Content-Type": "application/json", ...extra };
+}
+async function loadRemoteDb() {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/gongxie_store?id=eq.main&select=data`, { headers: supabaseHeaders() });
+  if (!r.ok) throw new Error("Supabase load failed: " + r.status + " " + (await r.text()));
+  const rows = await r.json();
+  return rows[0]?.data || emptyDb();
+}
 function saveDb() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = DB_FILE + ".tmp";
-    fs.writeFileSync(tmp, JSON.stringify(db));
-    fs.renameSync(tmp, DB_FILE);
-  }, 50);
+    if (USE_SUPABASE) {
+      const snapshot = JSON.stringify(db);
+      saveChain = saveChain.then(async () => {
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/gongxie_store`, {
+          method: "POST",
+          headers: supabaseHeaders({ Prefer: "resolution=merge-duplicates" }),
+          body: JSON.stringify({ id: "main", data: JSON.parse(snapshot), updated_at: new Date().toISOString() }),
+        });
+        if (!r.ok) console.error("Supabase save failed:", r.status, await r.text());
+      }).catch(e => console.error("Supabase save error:", e.message));
+    } else {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = DB_FILE + ".tmp";
+      fs.writeFileSync(tmp, JSON.stringify(db));
+      fs.renameSync(tmp, DB_FILE);
+    }
+  }, USE_SUPABASE ? 300 : 50);
+}
+async function initDb() {
+  if (USE_SUPABASE) {
+    db = await loadRemoteDb();
+    console.log("storage: Supabase");
+  } else {
+    try { db = JSON.parse(fs.readFileSync(DB_FILE, "utf8")); }
+    catch { db = emptyDb(); }
+    console.log("storage: local file", DB_FILE);
+  }
+  PRESET_COUNTRIES.forEach(ensureCountry);
 }
 
 // ---------- helpers ----------
@@ -76,7 +115,6 @@ function ensureCountry(name) {
   }
   return db.countries[name];
 }
-PRESET_COUNTRIES.forEach(ensureCountry);
 
 function refillInk(user) {
   const today = taipeiDate();
@@ -292,5 +330,9 @@ const server = http.createServer(async (req, res) => {
     send(res, 500, { error: String(err.message || err) });
   }
 });
-if (require.main === module) server.listen(PORT, () => console.log(`共寫史書 backend on :${PORT}`));
-module.exports = { server, RULES };
+if (require.main === module) {
+  initDb()
+    .then(() => server.listen(PORT, () => console.log(`共寫史書 backend on :${PORT}`)))
+    .catch(e => { console.error("init failed:", e.message); process.exit(1); });
+}
+module.exports = { server, RULES, initDb };

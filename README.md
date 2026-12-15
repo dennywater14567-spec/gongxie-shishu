@@ -23,11 +23,13 @@ node test.js          # 自動測試
 ```
 
 ## 部署後端（多人正式版需要）
-GitHub Pages 只能放前端，不能跑後端。後端任選一個免費平台部署這個 repo：
-- **Render**：New Web Service → 連這個 GitHub repo → 已附 `render.yaml`（含 persistent disk 存資料）。
-- **Railway / Fly.io / 任何 Docker 主機**：已附 `Dockerfile`，把 volume 掛到 `/data`。
-- 部署後拿到網址（例如 `https://gongxie-shishu.onrender.com`），填進 `docs/config.js` 的 `window.API_BASE`，再推上 GitHub，Pages 前端就會連到多人後端。
-- 後端本身也同時 serve 前端，所以直接開後端網址也能玩。
+GitHub Pages 只能放前端，不能跑後端。推薦免費組合：**Render 免費跑後端 + Supabase 免費資料庫存史書**（Render 免費版睡醒檔案會重置，資料放 Supabase 就不會遺失）。
+
+1. **Supabase**（supabase.com，用 GitHub 登入）：New project → 建好後到 SQL Editor 貼上 `supabase.sql` 執行 → Settings → API 複製 **Project URL** 與 **service_role key**。
+2. **Render**（render.com，用 GitHub 登入）：New → Blueprint → 選這個 repo（已附 `render.yaml`）→ 填環境變數 `SUPABASE_URL` 與 `SUPABASE_SERVICE_KEY`（上一步複製的，**只填在 Render，不要貼到聊天或 repo**）→ Deploy。
+3. 部署完成拿到網址（例如 `https://gongxie-shishu.onrender.com`），填進 `docs/config.js` 的 `window.API_BASE` 再 push，Pages 前端就會連到多人後端。後端本身也同時 serve 前端，直接開後端網址也能玩。
+
+注意：Render 免費版 15 分鐘沒人用會睡覺，下一個人打開要等約 1 分鐘喚醒，資料在 Supabase 不受影響。付費替代：Render Starter + persistent disk，程式不用改（不設 Supabase 環境變數即用本機檔案，`DATA_DIR` 指到 disk）。
 
 ## GitHub Pages（前端測試）
 到 repo 的 Settings → Pages → Source 選 **Deploy from a branch**，Branch 選 `main`、資料夾選 `/docs`，按 Save。之後每次 push 到 `main`，Pages 就會更新。

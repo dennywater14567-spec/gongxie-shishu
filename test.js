@@ -2,9 +2,10 @@
 process.env.DATA_DIR = require("fs").mkdtempSync(require("os").tmpdir() + "/gongxie-");
 process.env.PORT = "0";
 const assert = require("assert");
-const { server } = require("./server.js");
+const { server, initDb } = require("./server.js");
 
 (async () => {
+  await initDb();
   await new Promise(r => server.listen(0, r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (path, body, token) => {
