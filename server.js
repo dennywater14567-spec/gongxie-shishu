@@ -125,15 +125,20 @@ function authUser(req) {
   return db.users[s.username] || null;
 }
 function ensureCountry(name) {
-  if (!db.countries[name]) {
-    db.countries[name] = { name, startYear: 1, createdAt: now() }; // 架空曆元年起
-    // 開卷語（系統字，不計入排行榜與年份）
-    for (const ch of `架空曆元年，${name}史書開卷，眾人共寫架空歷史。`) {
-      db.entries.push({ id: ++db.seq, country: name, char: ch, username: null, displayName: "史官", at: now(), system: true, hidden: false, reports: [] });
-    }
+  if (!db.countries[name]) db.countries[name] = { name, startYear: 1, createdAt: now() }; // 架空曆元年起
+  const c = db.countries[name];
+  if (c.startYear !== 1) c.startYear = 1; // 校正舊版西元年份
+  const opening = `架空曆元年，${name}史書開卷，眾人共寫架空歷史。`;
+  const sys = db.entries.filter(e => e.country === name && e.system);
+  if (sys.map(e => e.char).join("") !== opening) {
+    db.entries = db.entries.filter(e => !(e.country === name && e.system));
+    const openingEntries = [...opening].map(ch => ({ id: ++db.seq, country: name, char: ch, username: null, displayName: "史官", at: now(), system: true, hidden: false, reports: [] }));
+    const firstUserIdx = db.entries.findIndex(e => e.country === name);
+    if (firstUserIdx === -1) db.entries.push(...openingEntries);
+    else db.entries.splice(firstUserIdx, 0, ...openingEntries);
     saveDb();
   }
-  return db.countries[name];
+  return c;
 }
 
 function refillInk(user) {
