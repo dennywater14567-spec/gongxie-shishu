@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>共寫史書 — 所有人共同編寫的歷史</title>
+<meta name="description" content="選一個國家，每 5 秒落一字，用墨水共同寫下屬於你們的史書。每 100 字，國家年份推進一年。">
+<style>
+:root{--paper:#f4ead2;--paper2:#eaddba;--ink:#2b2118;--red:#9e2b25;--gold:#b8862b;--muted:#7a6a52;--card:#fbf5e3;--line:#d8c69a}
+*{box-sizing:border-box}body{margin:0;font-family:"Noto Serif TC","Songti TC",serif;background:radial-gradient(1200px 600px at 50% -100px,#fff8e1,var(--paper));color:var(--ink)}
+header{text-align:center;padding:22px 16px 8px}
+h1{margin:0;font-size:42px;letter-spacing:.35em;text-indent:.35em;color:var(--red)}
+.sub{color:var(--muted);margin-top:6px;font-size:14px;letter-spacing:.1em}
+#modeBanner{display:none;margin:10px auto 0;max-width:860px;background:#fff3cd;border:1px solid var(--gold);border-radius:10px;padding:8px 12px;font-size:13px}
+main{max-width:1060px;margin:0 auto;padding:12px 14px 90px;display:grid;grid-template-columns:1fr 320px;gap:14px}
+@media(max-width:820px){main{grid-template-columns:1fr}h1{font-size:32px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 2px 10px rgba(90,70,30,.08)}
+.countries{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;-webkit-overflow-scrolling:touch}
+.chip{flex:0 0 auto;border:1px solid var(--line);background:#fffdf4;border-radius:999px;padding:7px 13px;cursor:pointer;font:inherit;font-size:14px}
+.chip.on{background:var(--red);color:#fff;border-color:var(--red)}
+.chip small{opacity:.75}
+.yearRow{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between;border-bottom:2px double var(--line);padding-bottom:8px}
+.year{font-size:26px;font-weight:700}.year b{color:var(--red)}
+.progress{height:8px;background:var(--paper2);border-radius:99px;overflow:hidden;margin:8px 0 4px}
+.progress i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--red));transition:width .4s}
+#edict{display:none;background:#fdf0d5;border:1px dashed var(--gold);border-radius:10px;padding:8px 12px;margin:10px 0}
+#chronicle{font-size:21px;line-height:1.95;letter-spacing:.06em;word-break:break-all;min-height:220px;padding:8px 2px}
+#chronicle span{cursor:pointer;border-radius:4px}
+#chronicle span:hover{background:#f3dfae}
+#chronicle span.sys{color:var(--muted)}
+#chronicle span.mine{color:var(--red);font-weight:700}
+#charInfo{font-size:13px;color:var(--muted);min-height:20px}
+.writeRow{display:flex;gap:10px;align-items:center;margin-top:10px}
+#charInput{width:76px;height:64px;font-size:34px;text-align:center;font-family:inherit;border:2px solid var(--gold);border-radius:12px;background:#fffdf4;color:var(--ink)}
+button.act{flex:1;height:64px;font:inherit;font-size:20px;letter-spacing:.3em;border:0;border-radius:12px;background:var(--red);color:#fff;cursor:pointer}
+button.act:disabled{background:#c9b896;cursor:not-allowed}
+button.ghost{font:inherit;border:1px solid var(--line);background:#fffdf4;border-radius:10px;padding:9px 14px;cursor:pointer}
+.inkbar{height:14px;background:var(--paper2);border-radius:99px;overflow:hidden;margin:6px 0}
+.inkbar i{display:block;height:100%;background:linear-gradient(90deg,#3a2c1c,#6b4f2a);transition:width .3s}
+h2{margin:2px 0 10px;font-size:19px;letter-spacing:.2em;color:var(--red)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:6px 4px;border-bottom:1px solid #eadfbe;text-align:left}
+tr.meRow td{background:#fdf0d5;font-weight:700}
+.promo{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:#fffdf4}
+.promo a{color:var(--red);text-decoration:none;font-weight:700;margin-right:10px}
+input,select{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fffdf4;margin:4px 0 10px;color:var(--ink)}
+label{font-size:13px;color:var(--muted)}
+.modal{display:none;position:fixed;inset:0;background:rgba(43,33,24,.55);z-index:20;align-items:center;justify-content:center;padding:16px}
+.modal.open{display:flex}
+.modal .box{background:var(--card);border-radius:16px;padding:20px;width:100%;max-width:400px;max-height:92vh;overflow:auto}
+.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tabs button{flex:1;font:inherit;padding:9px;border-radius:10px;border:1px solid var(--line);background:#fffdf4;cursor:pointer}
+.tabs button.on{background:var(--ink);color:#fff}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:999px;font-size:14px;display:none;z-index:30;max-width:92vw;text-align:center}
+.rules{font-size:13.5px;line-height:1.9;color:#57492f}
+.ach{display:inline-block;border:1px solid var(--gold);color:#8a6414;border-radius:999px;padding:2px 10px;margin:2px;font-size:12.5px;background:#fdf6dd}
+.ach.lock{opacity:.35;border-color:var(--line);color:var(--muted)}
+.side{display:flex;flex-direction:column;gap:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>共寫史書</h1>
+  <div class="sub">所有人共同編寫 · 一國一史 · 每 100 字推進一年</div>
+  <div id="modeBanner"></div>
+</header>
+<main>
+  <section class="card">
+    <div class="countries" id="countries"></div>
+    <div class="yearRow">
+      <div class="year"><span id="cName">台灣</span> · 西元 <b id="cYear">—</b> 年</div>
+      <div id="cMeta" style="color:var(--muted);font-size:13px"></div>
+    </div>
+    <div class="progress"><i id="yearProg" style="width:0%"></i></div>
+    <div style="font-size:12.5px;color:var(--muted)" id="yearHint"></div>
+    <div id="edict"></div>
+    <div id="chronicle">載入史書中…</div>
+    <div id="charInfo">點任何一個字，可以看是誰寫的。</div>
+    <div class="writeRow">
+      <input id="charInput" maxlength="2" placeholder="字" autocomplete="off">
+      <button class="act" id="writeBtn">落筆</button>
+    </div>
+    <div style="font-size:13px;color:var(--muted);margin-top:8px" id="writeHint">每 5 秒只能寫一個字，每字耗 1 墨水。</div>
+  </section>
+
+  <aside class="side">
+    <section class="card" id="meCard">
+      <h2>我的史官府</h2>
+      <div id="meBody">尚未登入。註冊自訂帳號就能落筆，不用 Google。</div>
+    </section>
+    <section class="card">
+      <h2>排行榜 · 誰編得多</h2>
+      <div class="tabs">
+        <button id="tabGlobal" class="on">天下總榜</button>
+        <button id="tabCountry">本國榜</button>
+      </div>
+      <div id="board"></div>
+    </section>
+    <section class="card">
+      <h2>宣傳欄</h2>
+      <div style="font-size:13px;color:var(--muted);margin-bottom:10px">寫滿 10 字後，填 YT / IG 網址就能上宣傳欄，每日還能補 10 墨水（上限 65）。</div>
+      <div id="promos"></div>
+      <button class="ghost" id="promoBtn" style="width:100%">我要宣傳（填 YT / IG）</button>
+    </section>
+    <section class="card rules">
+      <h2>大規則</h2>
+      一、從當前年份開始，每個國家一本史書，所有人共同編寫。<br>
+      二、一個國家每寫滿 <b>100 字</b>，年份推進 1 年；本國第一名是<b>皇帝</b>，能下詔令、刪字治國。<br>
+      三、每 <b>5 秒</b>才能寫一個字（後端判定，防止內容暴走）。<br>
+      四、不能無限寫：初始墨水 <b>35</b>，每字耗 1，每天 <b>00:00</b> 恢復；宣傳每日補 10，上限 <b>65</b>。<br>
+      五、史書裡不能寫網址；宣傳要填 YT / IG 網址，走宣傳欄。<br>
+      六、要寫先註冊帳號（自訂帳號與名稱），不用 Google。
+    </section>
+  </aside>
+</main>
+
+<div class="modal" id="authModal"><div class="box">
+  <h2 id="authTitle">註冊史官帳號</h2>
+  <label>帳號（英文小寫/數字/底線，3–20）</label><input id="aUser" autocomplete="username">
+  <div id="regFields">
+    <label>顯示名稱（會出現在排行榜與史書）</label><input id="aName">
+    <label>歸屬國家（寫這國的史書；也可以自訂新國家）</label>
+    <input id="aCountry" list="countryList" value="台灣"><datalist id="countryList"></datalist>
+  </div>
+  <label>密碼（至少 6 字）</label><input id="aPass" type="password" autocomplete="current-password">
+  <button class="act" id="authGo" style="width:100%;height:52px">註冊並落筆</button>
+  <div style="text-align:center;margin-top:12px"><a href="#" id="authSwitch">已有帳號？登入</a></div>
+  <div style="text-align:center;margin-top:8px"><a href="#" id="authClose" style="color:var(--muted)">先看看史書</a></div>
+</div></div>
+
+<div class="modal" id="promoModal"><div class="box">
+  <h2>上宣傳欄</h2>
+  <label>YouTube 網址</label><input id="pYt" placeholder="https://youtube.com/@yourchannel">
+  <label>Instagram 網址</label><input id="pIg" placeholder="https://instagram.com/yourname">
+  <label>一句宣傳話（40 字內）</label><input id="pSlogan" maxlength="40" placeholder="例如：每天更新歷史短影音！">
+  <button class="act" id="promoGo" style="width:100%;height:52px">送出宣傳</button>
+  <div style="text-align:center;margin-top:10px"><a href="#" id="promoClose" style="color:var(--muted)">取消</a></div>
+</div></div>
+
+<div id="toast"></div>
+<script src="config.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const API=(window.API_BASE||"").replace(/\/$/,"");
+let token=localStorage.getItem("gongxie_token")||"";
+let state=null, viewCountry=localStorage.getItem("gongxie_country")||"台灣";
+let boardMode="global", demo=false, cooldownUntil=0;
+
+// ---------- 本機試寫模式（只有後端連不上時，例如 GitHub Pages 尚未接後端） ----------
+const Demo={
+  load(){try{return JSON.parse(localStorage.getItem("gongxie_demo"))||null}catch{return null}},
+  save(d){localStorage.setItem("gongxie_demo",JSON.stringify(d))},
+  fresh(){const y=new Date().getFullYear();const d={user:null,entries:[],countries:{}};
+    for(const n of["台灣","中國","日本","韓國","美國","英國"])d.countries[n]={name:n,startYear:y};
+    for(const n in d.countries)for(const ch of `西元${y}年，${n}史書開卷，眾人共寫。`)d.entries.push({id:d.entries.length+1,country:n,char:ch,displayName:"史官",at:Date.now(),system:true});
+    return d},
+  state(country){let d=this.load()||this.fresh();this.save(d);
+    const ents=d.entries.filter(e=>e.country===country);
+    const written=ents.filter(e=>!e.system);
+    const c=d.countries[country]||{name:country,startYear:new Date().getFullYear()};
+    const by={};written.forEach(e=>by[e.displayName]=(by[e.displayName]||0)+1);
+    const ranking=Object.entries(by).map(([displayName,chars])=>({displayName,chars,username:displayName})).sort((a,b)=>b.chars-a.chars);
+    return {rules:{inkStart:35,inkMax:65,cooldownMs:5000,charsPerYear:100},
+      countries:Object.values(d.countries).map(x=>{const w=d.entries.filter(e=>e.country===x.name&&!e.system).length;return{name:x.name,year:x.startYear+Math.floor(w/100),totalChars:w,emperor:null}}),
+      country:{name:country,year:c.startYear+Math.floor(written.length/100),totalChars:written.length,toNextYear:100-(written.length%100),emperor:ranking[0]&&ranking[0].chars>=10?ranking[0]:null,ranking,edict:null},
+      entries:ents,leaderboard:ranking.map(r=>({...r,country,title:"書生"})),
+      promos:d.user&&d.user.promo?[{displayName:d.user.displayName,country:d.user.country,chars:d.user.totalChars,slogan:d.user.promo.slogan,yt:d.user.promo.yt,ig:d.user.promo.ig}]:[],
+      me:d.user?{...d.user,inkMax:65,title:d.user.totalChars>=10?"書生":"庶民",isEmperor:false,cooldownUntil:d.user.lastWriteAt+5000}:null,serverTime:Date.now()}},
+};
+
+async function api(path,body){
+  const r=await fetch(API+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||("錯誤 "+r.status));
+  return j;
+}
+function toast(msg){const t=$("toast");t.textContent=msg;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",3200)}
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function load(){
+  try{
+    state=await api("/api/state?country="+encodeURIComponent(viewCountry));
+    if(demo){demo=false;$("modeBanner").style.display="none"}
+  }catch(e){
+    demo=true;
+    $("modeBanner").style.display="block";
+    $("modeBanner").innerHTML="⚠️ 目前連不上後端，這是<b>本機試寫模式</b>（只存在你這台裝置，別人看不到）。後端部署好並填入 config.js 後，就是所有人共同編寫的正式版。";
+    state=Demo.state(viewCountry);
+  }
+  render();
+}
+function render(){
+  if(!state)return;
+  const c=state.country;
+  $("countries").innerHTML=state.countries.map(x=>`<button class="chip ${x.name===viewCountry?"on":""}" data-c="${esc(x.name)}">${esc(x.name)} <small>${x.year}年·${x.totalChars}字</small></button>`).join("");
+  document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{viewCountry=b.dataset.c;localStorage.setItem("gongxie_country",viewCountry);load()});
+  $("countryList").innerHTML=state.countries.map(x=>`<option value="${esc(x.name)}">`).join("");
+  $("cName").textContent=c.name;$("cYear").textContent=c.year;
+  $("cMeta").textContent=`共 ${c.totalChars} 字`+(c.emperor?` · 皇帝：${c.emperor.displayName}`:" · 尚無皇帝（本國第一且滿 10 字者登基）");
+  $("yearProg").style.width=((c.totalChars%100))+"%";
+  $("yearHint").textContent=`再寫 ${c.toNextYear} 字，${c.name}就進入西元 ${c.year+1} 年`;
+  if(c.edict){$("edict").style.display="block";$("edict").innerHTML=`📜 <b>皇帝詔令</b>（${esc(c.edict.by)}）：${esc(c.edict.text)}`}else $("edict").style.display="none";
+  const myName=state.me?.displayName;
+  $("chronicle").innerHTML=state.entries.map(e=>`<span class="${e.system?"sys":e.displayName===myName?"mine":""}" data-id="${e.id}" data-by="${esc(e.displayName)}" data-at="${e.at}">${esc(e.char)}</span>`).join("")||"（尚無文字）";
+  document.querySelectorAll("#chronicle span").forEach(s=>s.onclick=()=>{
+    const d=new Date(+s.dataset.at);
+    $("charInfo").innerHTML=`「${esc(s.textContent)}」由 <b>${esc(s.dataset.by)}</b> 於 ${d.toLocaleString("zh-TW")} 寫下。`+
+      (state.me&&!demo?` <a href="#" id="repLink">檢舉這個字</a>`:"");
+    const r=$("repLink");if(r)r.onclick=async ev=>{ev.preventDefault();try{const j=await api("/api/report",{entryId:+s.dataset.id});toast(j.hidden?"已達 3 人檢舉，這個字被隱藏了":`已檢舉（${j.reports}/3）`);load()}catch(e){toast(e.message)}};
+  });
+  renderMe();renderBoard();renderPromos();tickCooldown();
+}
+function achievements(n){
+  const list=[[1,"初落筆"],[10,"書生"],[35,"墨盡一日"],[50,"史官"],[100,"太史令"],[300,"丞相"],[1000,"帝師"]];
+  return list.map(([need,name])=>`<span class="ach ${n>=need?"":"lock"}">${name} ${need}字</span>`).join("");
+}
+function renderMe(){
+  const me=state.me;
+  if(!me){
+    $("meBody").innerHTML=`尚未登入。註冊自訂帳號就能落筆，不用 Google。<br><br>
+      <button class="ghost" id="loginBtn" style="width:100%">註冊 / 登入</button>`;
+    $("loginBtn").onclick=()=>openAuth("register");
+    $("writeHint").textContent="登入後才能落筆。每 5 秒一個字，每字耗 1 墨水。";
+    return;
+  }
+  cooldownUntil=me.cooldownUntil||0;
+  $("meBody").innerHTML=`
+    <div style="font-size:18px"><b>${esc(me.displayName)}</b> <span style="color:var(--red)">${esc(me.title)}</span></div>
+    <div style="color:var(--muted);font-size:13px">歸屬：${esc(me.country)} · 累計 ${me.totalChars} 字</div>
+    <div style="margin-top:10px">墨水 <b>${me.ink}</b> / ${me.inkMax} <span style="color:var(--muted);font-size:12px">（每天 00:00 恢復 35）</span></div>
+    <div class="inkbar"><i style="width:${me.ink/me.inkMax*100}%"></i></div>
+    <div>${achievements(me.totalChars)}</div>
+    ${me.isEmperor?`<div style="margin-top:10px"><label>皇帝詔令（60 字內，顯示在史書上方）</label>
+      <input id="edictInput" maxlength="60" placeholder="朕即天下…"><button class="ghost" id="edictBtn" style="width:100%">下詔</button></div>`:""}
+    <div style="margin-top:10px;display:flex;gap:8px">
+      <button class="ghost" id="switchCountry" style="flex:1">改歸屬國家</button>
+      <button class="ghost" id="logoutBtn" style="flex:1">登出</button>
+    </div>`;
+  $("logoutBtn").onclick=()=>{token="";localStorage.removeItem("gongxie_token");if(demo){const d=Demo.load();if(d){d.user=null;Demo.save(d)}}load()};
+  $("switchCountry").onclick=async()=>{
+    const c=prompt("要歸屬哪個國家？（可以自訂新國家）",me.country);if(!c)return;
+    if(demo){const d=Demo.load();d.user.country=c.trim();if(!d.countries[c.trim()])d.countries[c.trim()]={name:c.trim(),startYear:new Date().getFullYear()};Demo.save(d);viewCountry=c.trim();load();return}
+    try{await api("/api/country",{country:c});viewCountry=c.trim();load();toast("已改歸屬 "+c)}catch(e){toast(e.message)}
+  };
+  const eb=$("edictBtn");if(eb)eb.onclick=async()=>{try{await api("/api/edict",{text:$("edictInput").value});toast("詔令已下");load()}catch(e){toast(e.message)}};
+}
+function renderBoard(){
+  const rows=boardMode==="global"?state.leaderboard:state.country.ranking;
+  $("tabGlobal").className=boardMode==="global"?"on":"";
+  $("tabCountry").className=boardMode==="country"?"on":"";
+  if(!rows.length){$("board").innerHTML='<div style="color:var(--muted)">還沒有人落筆，第一名等你。</div>';return}
+  $("board").innerHTML="<table><tr><th>#</th><th>史官</th><th>國家</th><th>字數</th></tr>"+
+    rows.map((r,i)=>`<tr class="${state.me&&r.displayName===state.me.displayName?"meRow":""}"><td>${["👑","🥈","🥉"][i]||i+1}</td><td>${esc(r.displayName)}${r.title?` <small style="color:var(--muted)">${esc(r.title)}</small>`:""}</td><td>${esc(r.country||state.country.name)}</td><td><b>${r.chars}</b></td></tr>`).join("")+"</table>";
+}
+$("tabGlobal").onclick=()=>{boardMode="global";renderBoard()};
+$("tabCountry").onclick=()=>{boardMode="country";renderBoard()};
+function renderPromos(){
+  $("promos").innerHTML=state.promos.length?state.promos.map(p=>`
+    <div class="promo"><b>${esc(p.displayName)}</b> <small style="color:var(--muted)">${esc(p.country)} · ${p.chars} 字</small>
+    ${p.slogan?`<div>${esc(p.slogan)}</div>`:""}
+    <div style="margin-top:4px">${p.yt?`<a href="${esc(p.yt)}" target="_blank" rel="noopener">▶ YouTube</a>`:""}${p.ig?`<a href="${esc(p.ig)}" target="_blank" rel="noopener">◎ Instagram</a>`:""}</div></div>`).join("")
+    :'<div style="color:var(--muted);font-size:13px">還沒有人宣傳，寫滿 10 字就能搶第一格。</div>';
+}
+function tickCooldown(){
+  const btn=$("writeBtn");const left=cooldownUntil-Date.now();
+  if(state?.me&&left>0){btn.disabled=true;btn.textContent=`等 ${(left/1000).toFixed(1)} 秒`;setTimeout(tickCooldown,120)}
+  else{btn.disabled=false;btn.textContent="落筆"}
+}
+async function doWrite(){
+  const ch=$("charInput").value.trim();
+  if(!state.me){openAuth("register");return}
+  if([...ch].length!==1){toast("一次只能寫一個字");return}
+  if(demo){
+    const d=Demo.load();const u=d.user;
+    if(Date.now()-u.lastWriteAt<5000){toast("還沒滿 5 秒");return}
+    if(u.ink<1){toast("墨水用完了，明天 00:00 恢復");return}
+    u.ink--;u.totalChars++;u.lastWriteAt=Date.now();
+    d.entries.push({id:d.entries.length+1,country:u.country,char:ch,displayName:u.displayName,at:Date.now(),system:false});
+    Demo.save(d);viewCountry=u.country;$("charInput").value="";await load();toast("已落筆（本機試寫）");return;
+  }
+  try{
+    const j=await api("/api/write",{char:ch});
+    $("charInput").value="";viewCountry=state.me.country;
+    if(j.yearAdvanced)toast(`🎉 ${viewCountry}寫滿 100 字，進入西元 ${j.country.year} 年！`);
+    await load();
+  }catch(e){toast(e.message);load()}
+}
+$("writeBtn").onclick=doWrite;
+$("charInput").addEventListener("keydown",e=>{if(e.key==="Enter")doWrite()});
+
+// ---------- auth ----------
+let authMode="register";
+function openAuth(mode){authMode=mode;syncAuth();$("authModal").classList.add("open")}
+function syncAuth(){
+  $("authTitle").textContent=authMode==="register"?"註冊史官帳號":"登入";
+  $("regFields").style.display=authMode==="register"?"block":"none";
+  $("authGo").textContent=authMode==="register"?"註冊並落筆":"登入";
+  $("authSwitch").textContent=authMode==="register"?"已有帳號？登入":"還沒有帳號？註冊";
+}
+$("authSwitch").onclick=e=>{e.preventDefault();authMode=authMode==="register"?"login":"register";syncAuth()};
+$("authClose").onclick=e=>{e.preventDefault();$("authModal").classList.remove("open")};
+$("authGo").onclick=async()=>{
+  const username=$("aUser").value.trim(),password=$("aPass").value;
+  if(demo){
+    const d=Demo.load()||Demo.fresh();
+    if(authMode==="register"){
+      const dn=$("aName").value.trim(),ctry=$("aCountry").value.trim()||"台灣";
+      if(!dn)return toast("要填顯示名稱");
+      if(!d.countries[ctry])d.countries[ctry]={name:ctry,startYear:new Date().getFullYear()};
+      d.user={username,displayName:dn,country:ctry,ink:35,totalChars:0,lastWriteAt:0,promo:null};
+      viewCountry=ctry;
+    }else if(!d.user)return toast("本機試寫還沒有帳號，先註冊");
+    Demo.save(d);$("authModal").classList.remove("open");load();toast("已進入本機試寫");return;
+  }
+  try{
+    const j=authMode==="register"
+      ?await api("/api/register",{username,displayName:$("aName").value.trim(),password,country:$("aCountry").value.trim()||"台灣"})
+      :await api("/api/login",{username,password});
+    token=j.token;localStorage.setItem("gongxie_token",token);
+    viewCountry=j.me.country;$("authModal").classList.remove("open");
+    await load();toast(`歡迎，${j.me.displayName} ${j.me.title}`);
+  }catch(e){toast(e.message)}
+};
+
+// ---------- promo ----------
+$("promoBtn").onclick=()=>{if(!state.me)return openAuth("register");
+  $("pYt").value=state.me.promo?.yt||"";$("pIg").value=state.me.promo?.ig||"";$("pSlogan").value=state.me.promo?.slogan||"";
+  $("promoModal").classList.add("open")};
+$("promoClose").onclick=e=>{e.preventDefault();$("promoModal").classList.remove("open")};
+$("promoGo").onclick=async()=>{
+  const yt=$("pYt").value.trim(),ig=$("pIg").value.trim(),slogan=$("pSlogan").value.trim();
+  if(demo){
+    const d=Demo.load();
+    if(d.user.totalChars<10)return toast("先寫滿 10 個字才能宣傳");
+    if(!yt&&!ig)return toast("宣傳要填 YT 或 IG 網址");
+    d.user.promo={yt,ig,slogan};d.user.ink=Math.min(65,d.user.ink+10);Demo.save(d);
+    $("promoModal").classList.remove("open");load();toast("已上宣傳欄，墨水 +10（本機試寫）");return;
+  }
+  try{
+    const j=await api("/api/promo",{yt,ig,slogan});
+    $("promoModal").classList.remove("open");await load();
+    toast(j.bonus>0?`已上宣傳欄，墨水 +${j.bonus}`:"宣傳已更新（今天的補墨已領過）");
+  }catch(e){toast(e.message)}
+};
+
+load();
+setInterval(()=>{if(!document.hidden)load()},15000);
+</script>
+</body>
+</html>

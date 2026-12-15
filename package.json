@@ -1,0 +1,8 @@
+{
+  "name": "gongxie-shishu",
+  "version": "1.0.0",
+  "description": "共寫史書 — 所有人共同編寫的歷史（一國一史、墨水、排行榜、宣傳欄）",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test.js" },
+  "engines": { "node": ">=18" }
+}

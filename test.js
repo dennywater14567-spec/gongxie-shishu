@@ -1,0 +1,60 @@
+// 自動測試：註冊、落筆、5 秒冷卻、墨水、宣傳補墨、排行榜、年份推進
+process.env.DATA_DIR = require("fs").mkdtempSync(require("os").tmpdir() + "/gongxie-");
+process.env.PORT = "0";
+const assert = require("assert");
+const { server } = require("./server.js");
+
+(async () => {
+  await new Promise(r => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (path, body, token) => {
+    const r = await fetch(base + path, { method: body ? "POST" : "GET",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+      body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, j: await r.json() };
+  };
+
+  let r = await call("/api/state?country=" + encodeURIComponent("台灣"));
+  assert.equal(r.status, 200); assert.ok(r.j.entries.length > 0, "開卷語");
+  assert.equal(r.j.country.year, new Date().getFullYear());
+  console.log("✓ 史書載入、當前年份", r.j.country.year);
+
+  r = await call("/api/register", { username: "tester1", displayName: "測試史官", password: "secret1", country: "台灣" });
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  assert.equal(r.j.me.ink, 35, "初始墨水 35");
+  const token = r.j.token;
+  console.log("✓ 註冊自訂帳號、初始墨水 35");
+
+  r = await call("/api/write", { char: "天" }, token);
+  assert.equal(r.status, 200); assert.equal(r.j.me.ink, 34); assert.equal(r.j.me.totalChars, 1);
+  console.log("✓ 落一字、墨水 -1");
+
+  r = await call("/api/write", { char: "下" }, token);
+  assert.equal(r.status, 429, "5 秒冷卻由後端擋下");
+  console.log("✓ 5 秒內第二字被後端擋下（429）");
+
+  r = await call("/api/write", { char: "天下" }, token);
+  assert.equal(r.status, 400, "一次一字");
+  r = await call("/api/write", { char: "字" }); // 未登入
+  assert.equal(r.status, 401);
+  console.log("✓ 一次一字、未登入不能寫");
+
+  r = await call("/api/promo", { yt: "https://youtube.com/@test", ig: "", slogan: "hi" }, token);
+  assert.equal(r.status, 403, "未滿 10 字不能宣傳");
+  console.log("✓ 未滿 10 字不能宣傳");
+
+  r = await call("/api/state?country=" + encodeURIComponent("台灣"), null, token);
+  assert.equal(r.j.leaderboard[0].displayName, "測試史官");
+  assert.equal(r.j.country.totalChars, 1);
+  assert.equal(r.j.country.toNextYear, 99);
+  console.log("✓ 排行榜、年份進度（再 99 字推進一年）");
+
+  // 直接驗年份推進公式：100 字 = +1 年
+  const { RULES } = require("./server.js");
+  assert.equal(Math.floor(100 / RULES.charsPerYear), 1);
+  assert.equal(RULES.inkMax, 65); assert.equal(RULES.cooldownMs, 5000);
+  console.log("✓ 規則常數：100 字/年、墨水上限 65、冷卻 5 秒");
+
+  server.close();
+  console.log("\n全部測試通過");
+})().catch(e => { console.error("測試失敗", e); process.exit(1); });

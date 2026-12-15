@@ -1,0 +1,296 @@
+// 共寫史書 — backend. Zero dependencies, Node >= 18.
+// All rules (ink, 5s cooldown, year advance, leaderboard) are enforced here,
+// never trusted from the frontend. No secrets are shipped to the browser.
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+
+const PORT = process.env.PORT || 3000;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const DB_FILE = path.join(DATA_DIR, "db.json");
+const PUBLIC_DIR = path.join(__dirname, "docs");
+
+const RULES = {
+  inkStart: 35,        // 初始墨水 35
+  inkMax: 65,          // 墨水上限 65
+  inkCostPerChar: 1,
+  cooldownMs: 5000,    // 每 5 秒才能寫一個字
+  charsPerYear: 100,   // 一個國家每 100 字，年份 +1
+  promoInkBonus: 10,   // 每日宣傳 +10 墨水（上限 65）
+  promoMinChars: 10,   // 寫滿 10 字才能宣傳
+};
+const PRESET_COUNTRIES = ["台灣","中國","日本","韓國","美國","英國","法國","德國","印度","越南","泰國","菲律賓","印尼","馬來西亞","新加坡","香港","澳門","加拿大","澳洲","巴西"];
+const BANNED = ["http://","https://","www."]; // 史書裡不放網址，宣傳走宣傳欄
+
+// ---------- storage ----------
+function loadDb() {
+  try { return JSON.parse(fs.readFileSync(DB_FILE, "utf8")); }
+  catch { return { users: {}, sessions: {}, entries: [], countries: {}, edicts: {}, seq: 0 }; }
+}
+let db = loadDb();
+let saveTimer = null;
+function saveDb() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = DB_FILE + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(db));
+    fs.renameSync(tmp, DB_FILE);
+  }, 50);
+}
+
+// ---------- helpers ----------
+const now = () => Date.now();
+function taipeiDate(ts = now()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts));
+}
+function hashPassword(pw, salt = crypto.randomBytes(16).toString("hex")) {
+  return { salt, hash: crypto.scryptSync(pw, salt, 64).toString("hex") };
+}
+function verifyPassword(pw, user) {
+  const h = crypto.scryptSync(pw, user.salt, 64);
+  return crypto.timingSafeEqual(h, Buffer.from(user.hash, "hex"));
+}
+function newSession(username) {
+  const token = crypto.randomBytes(32).toString("hex");
+  db.sessions[crypto.createHash("sha256").update(token).digest("hex")] = { username, at: now() };
+  saveDb();
+  return token;
+}
+function authUser(req) {
+  const m = /^Bearer\s+(.+)$/.exec(req.headers.authorization || "");
+  if (!m) return null;
+  const s = db.sessions[crypto.createHash("sha256").update(m[1]).digest("hex")];
+  if (!s) return null;
+  return db.users[s.username] || null;
+}
+function ensureCountry(name) {
+  if (!db.countries[name]) {
+    db.countries[name] = { name, startYear: new Date().getFullYear(), createdAt: now() };
+    // 開卷語（系統字，不計入排行榜與年份）
+    for (const ch of `西元${db.countries[name].startYear}年，${name}史書開卷，眾人共寫。`) {
+      db.entries.push({ id: ++db.seq, country: name, char: ch, username: null, displayName: "史官", at: now(), system: true, hidden: false, reports: [] });
+    }
+    saveDb();
+  }
+  return db.countries[name];
+}
+PRESET_COUNTRIES.forEach(ensureCountry);
+
+function refillInk(user) {
+  const today = taipeiDate();
+  if (user.inkDate !== today) { user.ink = RULES.inkStart; user.inkDate = today; user.promoBonusDate = null; saveDb(); }
+}
+function countryEntries(name) { return db.entries.filter(e => e.country === name && !e.hidden); }
+function countryStats(name) {
+  const c = ensureCountry(name);
+  const written = countryEntries(name).filter(e => !e.system);
+  const total = written.length;
+  const byUser = {};
+  for (const e of written) byUser[e.username] = (byUser[e.username] || 0) + 1;
+  const ranking = Object.entries(byUser).map(([username, chars]) => ({
+    username, chars,
+    displayName: db.users[username]?.displayName || username,
+  })).sort((a, b) => b.chars - a.chars);
+  return {
+    name, startYear: c.startYear,
+    year: c.startYear + Math.floor(total / RULES.charsPerYear),
+    totalChars: total,
+    toNextYear: RULES.charsPerYear - (total % RULES.charsPerYear),
+    emperor: ranking[0] && ranking[0].chars >= 10 ? ranking[0] : null,
+    ranking: ranking.slice(0, 50),
+    edict: db.edicts[name] || null,
+  };
+}
+function titleFor(chars) {
+  if (chars >= 1000) return "帝師";
+  if (chars >= 300) return "丞相";
+  if (chars >= 100) return "太史令";
+  if (chars >= 50) return "史官";
+  if (chars >= 10) return "書生";
+  return "庶民";
+}
+function publicUser(user) {
+  refillInk(user);
+  const stats = countryStats(user.country);
+  const isEmperor = stats.emperor && stats.emperor.username === user.username;
+  return {
+    username: user.username, displayName: user.displayName, country: user.country,
+    ink: user.ink, inkMax: RULES.inkMax, totalChars: user.totalChars,
+    title: isEmperor ? "皇帝" : titleFor(user.totalChars), isEmperor: !!isEmperor,
+    cooldownUntil: user.lastWriteAt ? user.lastWriteAt + RULES.cooldownMs : 0,
+    promo: user.promo || null,
+    promoBonusClaimedToday: user.promoBonusDate === taipeiDate(),
+  };
+}
+function leaderboard() {
+  return Object.values(db.users)
+    .map(u => ({ username: u.username, displayName: u.displayName, country: u.country, chars: u.totalChars, title: titleFor(u.totalChars) }))
+    .filter(u => u.chars > 0)
+    .sort((a, b) => b.chars - a.chars).slice(0, 100);
+}
+function promoWall() {
+  return Object.values(db.users)
+    .filter(u => u.promo && (u.promo.yt || u.promo.ig))
+    .map(u => ({ displayName: u.displayName, country: u.country, chars: u.totalChars, slogan: u.promo.slogan || "", yt: u.promo.yt || "", ig: u.promo.ig || "" }))
+    .sort((a, b) => b.chars - a.chars).slice(0, 30);
+}
+
+// ---------- http ----------
+function send(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" });
+  res.end(body);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = "";
+    req.on("data", c => { data += c; if (data.length > 20000) reject(new Error("too large")); });
+    req.on("end", () => { try { resolve(data ? JSON.parse(data) : {}); } catch { reject(new Error("bad json")); } });
+  });
+}
+const graphemes = s => [...new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(s)].map(x => x.segment);
+
+async function api(req, res, url) {
+  if (req.method === "OPTIONS") return send(res, 204, {});
+  const me = authUser(req);
+
+  if (url.pathname === "/api/state" && req.method === "GET") {
+    const country = url.searchParams.get("country") || me?.country || "台灣";
+    const stats = countryStats(country);
+    const entries = countryEntries(country).slice(-3000)
+      .map(e => ({ id: e.id, char: e.char, displayName: e.displayName, at: e.at, system: !!e.system }));
+    const countries = Object.keys(db.countries).map(n => {
+      const s = countryStats(n);
+      return { name: n, year: s.year, totalChars: s.totalChars, emperor: s.emperor?.displayName || null };
+    }).sort((a, b) => b.totalChars - a.totalChars);
+    return send(res, 200, { rules: RULES, countries, country: stats, entries, leaderboard: leaderboard(), promos: promoWall(), me: me ? publicUser(me) : null, serverTime: now() });
+  }
+
+  if (url.pathname === "/api/register" && req.method === "POST") {
+    const { username, displayName, password, country } = await readBody(req);
+    const u = String(username || "").trim().toLowerCase();
+    const dn = String(displayName || "").trim().slice(0, 20);
+    const ctry = String(country || "台灣").trim().slice(0, 12) || "台灣";
+    if (!/^[a-z0-9_]{3,20}$/.test(u)) return send(res, 400, { error: "帳號要 3–20 個英文小寫、數字或底線" });
+    if (!dn) return send(res, 400, { error: "要填顯示名稱" });
+    if (String(password || "").length < 6) return send(res, 400, { error: "密碼至少 6 個字" });
+    if (db.users[u]) return send(res, 409, { error: "這個帳號已經有人用了" });
+    ensureCountry(ctry);
+    const { salt, hash } = hashPassword(String(password));
+    db.users[u] = { username: u, displayName: dn, salt, hash, country: ctry, ink: RULES.inkStart, inkDate: taipeiDate(), totalChars: 0, lastWriteAt: 0, promo: null, promoBonusDate: null, createdAt: now() };
+    saveDb();
+    return send(res, 200, { token: newSession(u), me: publicUser(db.users[u]) });
+  }
+
+  if (url.pathname === "/api/login" && req.method === "POST") {
+    const { username, password } = await readBody(req);
+    const user = db.users[String(username || "").trim().toLowerCase()];
+    if (!user || !verifyPassword(String(password || ""), user)) return send(res, 401, { error: "帳號或密碼不對" });
+    return send(res, 200, { token: newSession(user.username), me: publicUser(user) });
+  }
+
+  if (!me) return send(res, 401, { error: "要先登入才能寫" });
+  refillInk(me);
+  const body = req.method === "POST" ? await readBody(req) : {};
+
+  if (url.pathname === "/api/write" && req.method === "POST") {
+    const chars = graphemes(String(body.char || "").trim());
+    if (chars.length !== 1) return send(res, 400, { error: "一次只能寫一個字" });
+    const ch = chars[0];
+    if (/\s/.test(ch)) return send(res, 400, { error: "不能寫空白" });
+    const wait = me.lastWriteAt + RULES.cooldownMs - now();
+    if (wait > 0) return send(res, 429, { error: `還要等 ${(wait / 1000).toFixed(1)} 秒才能落筆`, waitMs: wait });
+    if (me.ink < RULES.inkCostPerChar) return send(res, 403, { error: "墨水用完了，明天 00:00 恢復，或用宣傳補墨" });
+    const recent = countryEntries(me.country).slice(-12).map(e => e.char).join("");
+    if (BANNED.some(b => (recent + ch).toLowerCase().includes(b))) return send(res, 400, { error: "史書裡不能寫網址，宣傳請用宣傳欄" });
+    const myRecent = db.entries.filter(e => e.username === me.username).slice(-4);
+    if (myRecent.length === 4 && myRecent.every(e => e.char === ch)) return send(res, 400, { error: "同一個字連寫太多次了，換個字吧（防止內容暴走）" });
+    const before = countryStats(me.country);
+    const entry = { id: ++db.seq, country: me.country, char: ch, username: me.username, displayName: me.displayName, at: now(), system: false, hidden: false, reports: [] };
+    db.entries.push(entry);
+    me.ink -= RULES.inkCostPerChar;
+    me.totalChars += 1;
+    me.lastWriteAt = now();
+    saveDb();
+    const after = countryStats(me.country);
+    return send(res, 200, { entry: { id: entry.id, char: ch, displayName: me.displayName, at: entry.at }, me: publicUser(me), country: after, yearAdvanced: after.year > before.year });
+  }
+
+  if (url.pathname === "/api/promo" && req.method === "POST") {
+    if (me.totalChars < RULES.promoMinChars) return send(res, 403, { error: `先寫滿 ${RULES.promoMinChars} 個字才能宣傳（你現在 ${me.totalChars} 字）` });
+    const yt = String(body.yt || "").trim(), ig = String(body.ig || "").trim(), slogan = String(body.slogan || "").trim().slice(0, 40);
+    const okYt = !yt || /^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(yt);
+    const okIg = !ig || /^https:\/\/(www\.)?instagram\.com\//.test(ig);
+    if (!okYt) return send(res, 400, { error: "YouTube 網址格式不對，要貼 youtube.com 或 youtu.be 的連結" });
+    if (!okIg) return send(res, 400, { error: "IG 網址格式不對，要貼 instagram.com 的連結" });
+    if (!yt && !ig) return send(res, 400, { error: "宣傳要填 YT 或 IG 網址（至少一個）" });
+    me.promo = { yt, ig, slogan };
+    let bonus = 0;
+    if (me.promoBonusDate !== taipeiDate()) {
+      bonus = Math.min(RULES.promoInkBonus, RULES.inkMax - me.ink);
+      me.ink += bonus;
+      me.promoBonusDate = taipeiDate();
+    }
+    saveDb();
+    return send(res, 200, { me: publicUser(me), bonus, promos: promoWall() });
+  }
+
+  if (url.pathname === "/api/edict" && req.method === "POST") {
+    const stats = countryStats(me.country);
+    if (!stats.emperor || stats.emperor.username !== me.username) return send(res, 403, { error: "只有本國排行榜第一的皇帝能下詔令" });
+    const text = String(body.text || "").trim().slice(0, 60);
+    if (!text) return send(res, 400, { error: "詔令不能空白" });
+    db.edicts[me.country] = { text, by: me.displayName, at: now() };
+    saveDb();
+    return send(res, 200, { edict: db.edicts[me.country] });
+  }
+
+  if (url.pathname === "/api/report" && req.method === "POST") {
+    const e = db.entries.find(x => x.id === body.entryId);
+    if (!e || e.system) return send(res, 404, { error: "找不到這個字" });
+    if (!e.reports.includes(me.username)) e.reports.push(me.username);
+    if (e.reports.length >= 3) e.hidden = true;
+    saveDb();
+    return send(res, 200, { hidden: e.hidden, reports: e.reports.length });
+  }
+
+  if (url.pathname === "/api/hide" && req.method === "POST") {
+    const e = db.entries.find(x => x.id === body.entryId);
+    if (!e) return send(res, 404, { error: "找不到這個字" });
+    const stats = countryStats(e.country);
+    if (!stats.emperor || stats.emperor.username !== me.username) return send(res, 403, { error: "只有皇帝能刪字治國" });
+    e.hidden = true; saveDb();
+    return send(res, 200, { hidden: true });
+  }
+
+  if (url.pathname === "/api/country" && req.method === "POST") {
+    const ctry = String(body.country || "").trim().slice(0, 12);
+    if (!ctry) return send(res, 400, { error: "要填國家" });
+    ensureCountry(ctry);
+    me.country = ctry; saveDb();
+    return send(res, 200, { me: publicUser(me) });
+  }
+
+  return send(res, 404, { error: "not found" });
+}
+
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  try {
+    if (url.pathname.startsWith("/api/")) return await api(req, res, url);
+    let file = url.pathname === "/" ? "/index.html" : url.pathname;
+    const full = path.join(PUBLIC_DIR, path.normalize(file));
+    if (!full.startsWith(PUBLIC_DIR) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
+      res.writeHead(404); return res.end("404");
+    }
+    res.writeHead(200, { "Content-Type": MIME[path.extname(full)] || "application/octet-stream" });
+    fs.createReadStream(full).pipe(res);
+  } catch (err) {
+    send(res, 500, { error: String(err.message || err) });
+  }
+});
+if (require.main === module) server.listen(PORT, () => console.log(`共寫史書 backend on :${PORT}`));
+module.exports = { server, RULES };
