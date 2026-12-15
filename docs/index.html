@@ -110,7 +110,7 @@ label{font-size:13px;color:var(--muted)}
       一、這是<b>架空歷史</b>，不是真實歷史：國度、人物、事件皆為虛構，從架空曆元年開始，每個虛構國度一本史書，所有人共同編寫。<br>
       二、一個國家每寫滿 <b>100 字</b>，年份推進 1 年；本國第一名是<b>皇帝</b>，能下詔令、刪字治國。<br>
       三、一次打<b>一整句</b>落筆（上限 50 字），落筆後 <b>5 秒</b>才能再次落筆（後端判定，防止內容暴走）。<br>
-      四、不能無限寫：初始墨水 <b>35</b>，每字耗 1，每天 <b>00:00</b> 恢復；宣傳每日補 10，上限 <b>65</b>。<br>
+      四、墨水上限 <b>65</b>，每字耗 1，<b>約 2 分鐘自動回滿</b>；宣傳每日再補 10。<br>
       五、史書裡不能寫網址；宣傳要填 YT / IG 網址，走宣傳欄。<br>
       六、要寫先註冊帳號（自訂帳號與名稱），不用 Google。
     </section>
@@ -164,12 +164,12 @@ const Demo={
     const c=d.countries[country]||{name:country,startYear:1};
     const by={};written.forEach(e=>by[e.displayName]=(by[e.displayName]||0)+1);
     const ranking=Object.entries(by).map(([displayName,chars])=>({displayName,chars,username:displayName})).sort((a,b)=>b.chars-a.chars);
-    return {rules:{inkStart:35,inkMax:65,cooldownMs:5000,charsPerYear:100},
+    return {rules:{inkStart:65,inkMax:65,inkRegenMs:1800,cooldownMs:5000,charsPerYear:100},
       countries:Object.values(d.countries).map(x=>{const w=d.entries.filter(e=>e.country===x.name&&!e.system).length;return{name:x.name,year:x.startYear+Math.floor(w/100),totalChars:w,emperor:null}}),
       country:{name:country,year:c.startYear+Math.floor(written.length/100),totalChars:written.length,toNextYear:100-(written.length%100),emperor:ranking[0]&&ranking[0].chars>=10?ranking[0]:null,ranking,edict:null},
       entries:ents,leaderboard:ranking.map(r=>({...r,country,title:"書生"})),
       promos:d.user&&d.user.promo?[{displayName:d.user.displayName,country:d.user.country,chars:d.user.totalChars,slogan:d.user.promo.slogan,yt:d.user.promo.yt,ig:d.user.promo.ig}]:[],
-      me:d.user?{...d.user,inkMax:65,title:d.user.totalChars>=10?"書生":"庶民",isEmperor:false,cooldownUntil:d.user.lastWriteAt+5000}:null,serverTime:Date.now()}},
+      me:d.user?{...d.user,ink:Math.min(65,d.user.ink+Math.floor((Date.now()-(d.user.inkUpdatedAt||Date.now()))/1800)),inkRegenMs:1800,inkMax:65,title:d.user.totalChars>=10?"書生":"庶民",isEmperor:false,cooldownUntil:d.user.lastWriteAt+5000}:null,serverTime:Date.now()}},
 };
 
 async function api(path,body){
@@ -242,7 +242,7 @@ function renderMe(){
   $("meBody").innerHTML=`
     <div style="font-size:18px"><b>${esc(me.displayName)}</b> <span style="color:var(--red)">${esc(me.title)}</span></div>
     <div style="color:var(--muted);font-size:13px">歸屬：${esc(me.country)} · 累計 ${me.totalChars} 字</div>
-    <div style="margin-top:10px">墨水 <b>${me.ink}</b> / ${me.inkMax} <span style="color:var(--muted);font-size:12px">（每天 00:00 恢復 35）</span></div>
+    <div style="margin-top:10px">墨水 <b id="inkNow">${me.ink}</b> / ${me.inkMax} <span style="color:var(--muted);font-size:12px">（約 2 分鐘自動回滿）</span></div>
     <div class="inkbar"><i style="width:${me.ink/me.inkMax*100}%"></i></div>
     <div>${achievements(me.totalChars)}</div>
     ${me.isEmperor?`<div style="margin-top:10px"><label>皇帝詔令（60 字內，顯示在史書上方）</label>
@@ -278,7 +278,7 @@ function renderPromos(){
 }
 function tickCooldown(){
   const btn=$("writeBtn");const left=cooldownUntil-Date.now();
-  if(state?.me&&left>0){btn.disabled=true;btn.textContent=`等 ${(left/1000).toFixed(1)} 秒`;setTimeout(tickCooldown,120)}
+  if(state?.me&&left>0){btn.disabled=true;btn.textContent=`等 ${Math.floor(left/60000)}:${String(Math.floor(left/1000)%60).padStart(2,"0")}`;setTimeout(tickCooldown,120)}
   else{btn.disabled=false;btn.textContent="落筆"}
 }
 async function doWrite(){
@@ -291,7 +291,7 @@ async function doWrite(){
     if(Date.now()-u.lastWriteAt<5000){toast("還沒滿 5 秒");return}
     const cost=[...text].length;
     if(u.ink<cost){toast(`墨水不夠：這句要 ${cost} 墨水，你剩 ${u.ink}`);return}
-    u.ink-=cost;u.totalChars+=cost;u.lastWriteAt=Date.now();
+    u.ink-=cost;u.inkUpdatedAt=Date.now();u.totalChars+=cost;u.lastWriteAt=Date.now();
     for(const ch of text)d.entries.push({id:d.entries.length+1,country:u.country,char:ch,displayName:u.displayName,at:Date.now(),system:false});
     Demo.save(d);viewCountry=u.country;$("charInput").value="";await load();toast("已落筆（本機試寫）");return;
   }
@@ -362,6 +362,7 @@ $("promoGo").onclick=async()=>{
 
 load();
 setInterval(()=>{if(!document.hidden)load()},15000);
+setInterval(()=>{const el=$("inkNow");if(el&&state?.me){const gained=Math.floor((Date.now()-state.serverTime)/(state.me.inkRegenMs||1800));el.textContent=Math.min(state.me.inkMax,state.me.ink+gained)}},1000);
 </script>
 </body>
 </html>

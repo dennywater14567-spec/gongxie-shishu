@@ -12,10 +12,11 @@ const DB_FILE = path.join(DATA_DIR, "db.json");
 const PUBLIC_DIR = path.join(__dirname, "docs");
 
 const RULES = {
-  inkStart: 35,        // 初始墨水 35
+  inkStart: 65,        // 初始墨水滿格 65
   inkMax: 65,          // 墨水上限 65
   inkCostPerChar: 1,
-  cooldownMs: 5000,    // 每 5 秒才能寫一個字
+  cooldownMs: 5000,    // 落筆後冷卻 5 秒
+  inkRegenMs: 1800,    // 墨水每 1.8 秒回 1 點，約 2 分鐘回滿 65
   charsPerYear: 100,   // 一個國家每 100 字，年份 +1
   promoInkBonus: 10,   // 每日宣傳 +10 墨水（上限 65）
   promoMinChars: 10,   // 寫滿 10 字才能宣傳
@@ -150,8 +151,16 @@ function ensureCountry(name) {
 }
 
 function refillInk(user) {
-  const today = taipeiDate();
-  if (user.inkDate !== today) { user.ink = RULES.inkStart; user.inkDate = today; user.promoBonusDate = null; saveDb(); }
+  // 墨水自動回復：每 inkRegenMs 回 1 點，約 2 分鐘回滿
+  const t = now();
+  if (!user.inkUpdatedAt) { user.inkUpdatedAt = t; return; }
+  if (user.ink >= RULES.inkMax) { user.ink = RULES.inkMax; user.inkUpdatedAt = t; return; }
+  const gained = Math.floor((t - user.inkUpdatedAt) / RULES.inkRegenMs);
+  if (gained > 0) {
+    user.ink = Math.min(RULES.inkMax, user.ink + gained);
+    user.inkUpdatedAt = user.ink >= RULES.inkMax ? t : user.inkUpdatedAt + gained * RULES.inkRegenMs;
+    saveDb();
+  }
 }
 function countryEntries(name) { return db.entries.filter(e => e.country === name && !e.hidden); }
 function countryStats(name) {
@@ -188,7 +197,7 @@ function publicUser(user) {
   const isEmperor = stats.emperor && stats.emperor.username === user.username;
   return {
     username: user.username, displayName: user.displayName, country: user.country,
-    ink: user.ink, inkMax: RULES.inkMax, totalChars: user.totalChars,
+    ink: user.ink, inkMax: RULES.inkMax, inkRegenMs: RULES.inkRegenMs, totalChars: user.totalChars,
     title: isEmperor ? "皇帝" : titleFor(user.totalChars), isEmperor: !!isEmperor,
     cooldownUntil: user.lastWriteAt ? user.lastWriteAt + RULES.cooldownMs : 0,
     promo: user.promo || null,
@@ -252,7 +261,7 @@ async function api(req, res, url) {
     if (db.users[u]) return send(res, 409, { error: "這個帳號已經有人用了" });
     ensureCountry(ctry);
     const { salt, hash } = hashPassword(String(password));
-    db.users[u] = { username: u, displayName: dn, salt, hash, country: ctry, ink: RULES.inkStart, inkDate: taipeiDate(), totalChars: 0, lastWriteAt: 0, promo: null, promoBonusDate: null, createdAt: now() };
+    db.users[u] = { username: u, displayName: dn, salt, hash, country: ctry, ink: RULES.inkStart, inkUpdatedAt: now(), totalChars: 0, lastWriteAt: 0, promo: null, promoBonusDate: null, createdAt: now() };
     saveDb();
     return send(res, 200, { token: newSession(u), me: publicUser(db.users[u]) });
   }
@@ -277,14 +286,14 @@ async function api(req, res, url) {
     const wait = me.lastWriteAt + RULES.cooldownMs - now();
     if (wait > 0) return send(res, 429, { error: `還要等 ${(wait / 1000).toFixed(1)} 秒才能再次落筆`, waitMs: wait });
     const cost = chars.length * RULES.inkCostPerChar;
-    if (me.ink < cost) return send(res, 403, { error: `墨水不夠：這句 ${chars.length} 字要 ${cost} 墨水，你剩 ${me.ink}。明天 00:00 恢復，或用宣傳補墨` });
+    if (me.ink < cost) return send(res, 403, { error: `墨水不夠：這句 ${chars.length} 字要 ${cost} 墨水，你剩 ${me.ink}。墨水約 2 分鐘回滿，稍等一下，或用宣傳補墨` });
     const recent = countryEntries(me.country).slice(-12).map(e => e.char).join("");
     if (BANNED.some(b => (recent + text).toLowerCase().includes(b))) return send(res, 400, { error: "史書裡不能寫網址，宣傳請用宣傳欄" });
     if (chars.length >= 5 && chars.every(c => c === chars[0])) return send(res, 400, { error: "同一個字連寫太多次了，換句話吧（防止內容暴走）" });
     const before = countryStats(me.country);
     const at = now();
     for (const ch of chars) db.entries.push({ id: ++db.seq, country: me.country, char: ch, username: me.username, displayName: me.displayName, at, system: false, hidden: false, reports: [] });
-    me.ink -= cost;
+    me.ink -= cost; me.inkUpdatedAt = at;
     me.totalChars += chars.length;
     me.lastWriteAt = at;
     saveDb();

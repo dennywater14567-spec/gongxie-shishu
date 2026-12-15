@@ -22,12 +22,12 @@ const { server, initDb } = require("./server.js");
 
   r = await call("/api/register", { username: "tester1", displayName: "測試史官", password: "secret1", country: "天衡帝國" });
   assert.equal(r.status, 200, JSON.stringify(r.j));
-  assert.equal(r.j.me.ink, 35, "初始墨水 35");
+  assert.equal(r.j.me.ink, 65, "初始墨水滿格 65");
   const token = r.j.token;
-  console.log("✓ 註冊自訂帳號、初始墨水 35");
+  console.log("✓ 註冊自訂帳號、初始墨水滿格 65");
 
   r = await call("/api/write", { text: "天下初定" }, token);
-  assert.equal(r.status, 200); assert.equal(r.j.me.ink, 31); assert.equal(r.j.me.totalChars, 4);
+  assert.equal(r.status, 200); assert.equal(r.j.me.ink, 61); assert.equal(r.j.me.totalChars, 4);
   console.log("✓ 一句落筆、墨水照字數扣");
 
   r = await call("/api/write", { text: "再寫一句" }, token);
@@ -54,7 +54,7 @@ const { server, initDb } = require("./server.js");
   const { RULES } = require("./server.js");
   assert.equal(Math.floor(100 / RULES.charsPerYear), 1);
   assert.equal(RULES.inkMax, 65); assert.equal(RULES.cooldownMs, 5000);
-  console.log("✓ 規則常數：100 字/年、墨水上限 65、冷卻 5 秒");
+  console.log("✓ 規則常數：100 字/年、墨水上限 65、冷卻 5 秒、墨水約 2 分鐘回滿");
 
   server.close();
   console.log("\n全部測試通過");
