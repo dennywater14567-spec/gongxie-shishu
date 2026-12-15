@@ -89,6 +89,10 @@ async function initDb() {
       if (legacy.has(u.country)) u.country = PRESET_COUNTRIES[0];
       u.totalChars = db.entries.filter(e => e.username === u.username && !e.hidden).length;
     }
+    for (const n of PRESET_COUNTRIES) { // 校正舊版誤建的架空國度
+      if (db.countries[n]) { db.countries[n].startYear = 1;
+        db.entries = db.entries.filter(e => !(e.country === n && e.system)); }
+    }
     db.fictionalV2 = true;
   }
   PRESET_COUNTRIES.forEach(ensureCountry);
