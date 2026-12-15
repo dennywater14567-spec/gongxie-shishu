@@ -90,7 +90,7 @@ label{font-size:13px;color:var(--muted)}
   <aside class="side">
     <section class="card" id="meCard">
       <h2>我的史官府</h2>
-      <div id="meBody">尚未登入。註冊自訂帳號就能落筆，不用 Google。</div>
+      <div id="meBody">填史官名字就能落筆，免註冊、不用 Google。</div>
     </section>
     <section class="card">
       <h2>排行榜 · 誰編得多</h2>
@@ -113,7 +113,7 @@ label{font-size:13px;color:var(--muted)}
       三、一次打<b>一整句</b>落筆（上限 50 字），落筆後 <b>5 秒</b>才能再次落筆（後端判定，防止內容暴走）。<br>
       四、墨水上限 <b>65</b>，每字耗 1，<b>約 2 分鐘自動回滿</b>；宣傳每日再補 10。<br>
       五、史書裡不能寫網址；宣傳要填 YT / IG 網址，走宣傳欄。<br>
-      六、要寫先註冊帳號（自訂帳號與名稱），不用 Google。
+      六、<b>免註冊試寫</b>：填史官名字就能寫（訪客墨水上限 30、不能當皇帝）；綁定正式帳號後字數全保留，墨水上限 65。不用 Google。
     </section>
   </aside>
 </main>
@@ -173,25 +173,49 @@ const Demo={
       me:d.user?{...d.user,ink:Math.min(65,d.user.ink+Math.floor((Date.now()-(d.user.inkUpdatedAt||Date.now()))/1800)),inkRegenMs:1800,inkMax:65,title:d.user.totalChars>=10?"書生":"庶民",isEmperor:false,cooldownUntil:d.user.lastWriteAt+5000}:null,serverTime:Date.now()}},
 };
 
-async function api(path,body){
-  const r=await fetch(API+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:body?JSON.stringify(body):undefined});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(j.error||("錯誤 "+r.status));
-  return j;
+async function api(path,body,timeoutMs=75000){
+  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);
+  try{
+    const r=await fetch(API+path,{method:body?"POST":"GET",signal:ctl.signal,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:body?JSON.stringify(body):undefined});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||("錯誤 "+r.status));
+    return j;
+  }finally{clearTimeout(timer)}
 }
+let wakeTimer=null;
+function showWaking(startedAt){
+  const b=$("modeBanner");b.style.display="block";
+  const tick=()=>{const sec=Math.floor((Date.now()-startedAt)/1000);
+    b.innerHTML=`📜 史官正在喚醒伺服器…已等 ${sec} 秒，約需 1 分鐘，請不要關閉這一頁，醒來會自動載入。`};
+  tick();clearInterval(wakeTimer);wakeTimer=setInterval(tick,1000);
+}
+function hideWaking(){clearInterval(wakeTimer);wakeTimer=null;if(!demo)$("modeBanner").style.display="none"}
 function toast(msg){const t=$("toast");t.textContent=msg;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",3200)}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+let loading=false;
 async function load(){
+  if(loading)return;loading=true;
+  const firstLoad=!state, startedAt=Date.now();
+  const wakeHint=setTimeout(()=>{if(API)showWaking(startedAt)},3000);
   try{
-    state=await api("/api/state?country="+encodeURIComponent(viewCountry));
-    if(demo){demo=false;$("modeBanner").style.display="none"}
+    let lastErr=null;
+    for(let attempt=0;attempt<3;attempt++){
+      try{state=await api("/api/state?country="+encodeURIComponent(viewCountry));lastErr=null;break}
+      catch(e){lastErr=e;if(attempt<2)await new Promise(r=>setTimeout(r,4000))}
+    }
+    if(lastErr)throw lastErr;
+    if(demo)demo=false;
+    hideWaking();
   }catch(e){
-    demo=true;
+    if(API&&!firstLoad){showWaking(startedAt);loading=false;return} // 已有畫面就保留，繼續等後端醒
+    demo=true;hideWaking();
     $("modeBanner").style.display="block";
-    $("modeBanner").innerHTML="⚠️ 目前連不上後端，這是<b>本機試寫模式</b>（只存在你這台裝置，別人看不到）。後端部署好並填入 config.js 後，就是所有人共同編寫的正式版。";
+    $("modeBanner").innerHTML="⚠️ 目前連不上後端，這是<b>本機試寫模式</b>（只存在你這台裝置，別人看不到）。重新整理頁面可再試一次連正式版。";
     state=Demo.state(viewCountry);
   }
+  clearTimeout(wakeHint);
+  loading=false;
   render();
 }
 function render(){
@@ -221,7 +245,7 @@ function render(){
   document.querySelectorAll("#chronicle span").forEach(s=>s.onclick=()=>{
     const d=new Date(+s.dataset.at);
     $("charInfo").innerHTML=`「${esc(s.textContent)}」由 <b>${esc(s.dataset.by)}</b> 於 ${d.toLocaleString("zh-TW")} 寫下。`+
-      (state.me&&!demo?` <a href="#" id="repLink">檢舉這個字</a>`:"");
+      (state.me&&!state.me.guest&&!demo?` <a href="#" id="repLink">檢舉這個字</a>`:"");
     const r=$("repLink");if(r)r.onclick=async ev=>{ev.preventDefault();try{const j=await api("/api/report",{entryId:+s.dataset.id});toast(j.hidden?"已達 3 人檢舉，這個字被隱藏了":`已檢舉（${j.reports}/3）`);load()}catch(e){toast(e.message)}};
   });
   renderMe();renderBoard();renderPromos();tickCooldown();
@@ -233,15 +257,22 @@ function achievements(n){
 function renderMe(){
   const me=state.me;
   if(!me){
-    $("meBody").innerHTML=`尚未登入。註冊自訂帳號就能落筆，不用 Google。<br><br>
-      <button class="ghost" id="loginBtn" style="width:100%">註冊 / 登入</button>`;
+    $("meBody").innerHTML=`
+      <label>史官大名（免註冊，填名字就能寫）</label>
+      <input id="guestName" maxlength="16" placeholder="例如：雲京史官" autocomplete="off">
+      <button class="act" id="guestBtn" style="width:100%;height:52px;font-size:17px">免註冊開始寫</button>
+      <div style="font-size:12.5px;color:var(--muted);margin:8px 0">訪客墨水上限 30、不能當皇帝；之後綁定帳號，寫過的字全保留。</div>
+      <button class="ghost" id="loginBtn" style="width:100%">已有帳號 / 正式註冊</button>`;
     $("loginBtn").onclick=()=>openAuth("register");
-    $("writeHint").textContent="登入後才能落筆。打一整句（上限 50 字），落筆後 5 秒才能再寫，每字耗 1 墨水。";
+    $("guestBtn").onclick=startGuest;
+    $("guestName").addEventListener("keydown",e=>{if(e.key==="Enter")startGuest()});
+    $("writeHint").textContent="免註冊：右邊填史官名字就能落筆。打一整句（上限 50 字），落筆後 5 秒才能再寫，每字耗 1 墨水。";
     return;
   }
   cooldownUntil=me.cooldownUntil||0;
   $("meBody").innerHTML=`
     <div style="font-size:18px"><b>${esc(me.displayName)}</b> <span style="color:var(--red)">${esc(me.title)}</span></div>
+    ${me.guest?`<button class="ghost" id="claimBtn" style="width:100%;margin-top:8px;border-color:var(--red);color:var(--red)">綁定正式帳號（墨水上限 65、能當皇帝）</button>`:""}
     <div style="color:var(--muted);font-size:13px">歸屬：${esc(me.country)} · 累計 ${me.totalChars} 字</div>
     <div style="margin-top:10px">墨水 <b id="inkNow">${me.ink}</b> / ${me.inkMax} <span style="color:var(--muted);font-size:12px">（約 2 分鐘自動回滿）</span></div>
     <div class="inkbar"><i style="width:${me.ink/me.inkMax*100}%"></i></div>
@@ -252,6 +283,7 @@ function renderMe(){
       <button class="ghost" id="switchCountry" style="flex:1">改歸屬國家</button>
       <button class="ghost" id="logoutBtn" style="flex:1">登出</button>
     </div>`;
+  const cb=$("claimBtn");if(cb)cb.onclick=()=>openAuth("claim");
   $("logoutBtn").onclick=()=>{token="";localStorage.removeItem("gongxie_token");if(demo){const d=Demo.load();if(d){d.user=null;Demo.save(d)}}load()};
   $("switchCountry").onclick=async()=>{
     const c=prompt("要歸屬哪個國家？（可以自訂新國家）",me.country);if(!c)return;
@@ -282,9 +314,29 @@ function tickCooldown(){
   if(state?.me&&left>0){btn.disabled=true;btn.textContent=`等 ${Math.floor(left/60000)}:${String(Math.floor(left/1000)%60).padStart(2,"0")}`;setTimeout(tickCooldown,120)}
   else{btn.disabled=false;btn.textContent="落筆"}
 }
+async function startGuest(){
+  const name=($("guestName")?.value||"").trim();
+  if(!name){toast("先填你的史官名字");$("guestName")?.focus();return false}
+  if(demo){
+    const d=Demo.load()||Demo.fresh();
+    if(!d.countries[viewCountry])d.countries[viewCountry]={name:viewCountry,startYear:1};
+    d.user={username:"guest_local",displayName:name,country:viewCountry,guest:true,ink:30,totalChars:0,lastWriteAt:0,promo:null};
+    Demo.save(d);await load();toast(`歡迎，${name}（本機試寫）`);return true;
+  }
+  try{
+    const j=await api("/api/guest",{displayName:name,country:viewCountry});
+    token=j.token;localStorage.setItem("gongxie_token",token);
+    await load();toast(`歡迎，${j.me.displayName}，可以落筆了`);
+    $("charInput").focus();return true;
+  }catch(e){toast(e.message);return false}
+}
 async function doWrite(){
   const text=$("charInput").value.replace(/\s+/g,"");
-  if(!state.me){openAuth("register");return}
+  if(!state.me){
+    if(($("guestName")?.value||"").trim()){if(await startGuest()&&text)return doWrite();return}
+    toast("先填史官名字，免註冊就能寫");
+    $("meCard").scrollIntoView({behavior:"smooth"});$("guestName")?.focus();return;
+  }
   if(!text){toast("先打一句話再落筆");return}
   if([...text].length>50){toast("一句最多 50 字");return}
   if(demo){
@@ -310,10 +362,11 @@ $("charInput").addEventListener("keydown",e=>{if(e.key==="Enter")doWrite()});
 let authMode="register";
 function openAuth(mode){authMode=mode;syncAuth();$("authModal").classList.add("open")}
 function syncAuth(){
-  $("authTitle").textContent=authMode==="register"?"註冊史官帳號":"登入";
+  $("authTitle").textContent=authMode==="register"?"註冊史官帳號":authMode==="claim"?"綁定正式帳號（字數全保留）":"登入";
   $("regFields").style.display=authMode==="register"?"block":"none";
-  $("authGo").textContent=authMode==="register"?"註冊並落筆":"登入";
+  $("authGo").textContent=authMode==="register"?"註冊並落筆":authMode==="claim"?"綁定帳號":"登入";
   $("authSwitch").textContent=authMode==="register"?"已有帳號？登入":"還沒有帳號？註冊";
+  $("authSwitch").style.display=authMode==="claim"?"none":"";
 }
 $("authSwitch").onclick=e=>{e.preventDefault();authMode=authMode==="register"?"login":"register";syncAuth()};
 $("authClose").onclick=e=>{e.preventDefault();$("authModal").classList.remove("open")};
@@ -331,6 +384,11 @@ $("authGo").onclick=async()=>{
     Demo.save(d);$("authModal").classList.remove("open");load();toast("已進入本機試寫");return;
   }
   try{
+    if(authMode==="claim"){
+      const j=await api("/api/claim",{username,password});
+      $("authModal").classList.remove("open");await load();
+      toast(`已綁定正式帳號，${j.me.displayName}，墨水上限升到 65`);return;
+    }
     const j=authMode==="register"
       ?await api("/api/register",{username,displayName:$("aName").value.trim(),password,country:$("aCountry").value.trim()||"天衡帝國"})
       :await api("/api/login",{username,password});
@@ -341,7 +399,8 @@ $("authGo").onclick=async()=>{
 };
 
 // ---------- promo ----------
-$("promoBtn").onclick=()=>{if(!state.me)return openAuth("register");
+$("promoBtn").onclick=()=>{if(!state.me){toast("先填史官名字開始寫，寫滿 10 字就能宣傳");$("meCard").scrollIntoView({behavior:"smooth"});return}
+  if(state.me.guest){toast("訪客不能上宣傳欄，綁定正式帳號就能用了");return openAuth("claim")}
   $("pYt").value=state.me.promo?.yt||"";$("pIg").value=state.me.promo?.ig||"";$("pSlogan").value=state.me.promo?.slogan||"";
   $("promoModal").classList.add("open")};
 $("promoClose").onclick=e=>{e.preventDefault();$("promoModal").classList.remove("open")};

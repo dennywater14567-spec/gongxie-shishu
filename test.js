@@ -56,6 +56,28 @@ const { server, initDb } = require("./server.js");
   assert.equal(RULES.inkMax, 65); assert.equal(RULES.cooldownMs, 5000);
   console.log("✓ 規則常數：100 字/年、墨水上限 65、冷卻 5 秒、墨水約 2 分鐘回滿");
 
+  // 免註冊訪客：填名字就能寫，墨水上限 30，不能宣傳/當皇帝
+  r = await call("/api/guest", { displayName: "路過史官", country: "霧海聯邦" });
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  assert.equal(r.j.me.guest, true); assert.equal(r.j.me.ink, 30); assert.equal(r.j.me.inkMax, 30);
+  const gToken = r.j.token;
+  r = await call("/api/guest", { displayName: "路過史官", country: "霧海聯邦" });
+  assert.ok(r.j.me.displayName.startsWith("路過史官#"), "撞名自動加編號: " + r.j.me.displayName);
+  r = await call("/api/write", { text: "霧海初開" }, gToken);
+  assert.equal(r.status, 200); assert.equal(r.j.me.ink, 26); assert.equal(r.j.me.totalChars, 4);
+  r = await call("/api/promo", { yt: "https://youtube.com/@g", ig: "", slogan: "" }, gToken);
+  assert.equal(r.status, 403, "訪客不能宣傳");
+  console.log("✓ 免註冊訪客：名字落筆、墨水上限 30、撞名加編號、不能宣傳");
+
+  // 綁定正式帳號：字數保留，墨水上限升 65
+  r = await call("/api/claim", { username: "guest_now_real", password: "secret2" }, gToken);
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  assert.equal(r.j.me.guest, false); assert.equal(r.j.me.totalChars, 4); assert.equal(r.j.me.inkMax, 65);
+  r = await call("/api/state?country=" + encodeURIComponent("霧海聯邦"), null, gToken);
+  assert.equal(r.j.country.ranking[0].displayName, "路過史官");
+  assert.equal(r.j.me.username, "guest_now_real");
+  console.log("✓ 訪客綁定帳號：字數保留、墨水上限 65、排行榜身分延續");
+
   server.close();
   console.log("\n全部測試通過");
 })().catch(e => { console.error("測試失敗", e); process.exit(1); });

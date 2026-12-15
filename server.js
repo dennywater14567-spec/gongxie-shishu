@@ -21,6 +21,7 @@ const RULES = {
   promoInkBonus: 10,   // 每日宣傳 +10 墨水（上限 65）
   promoMinChars: 10,   // 寫滿 10 字才能宣傳
   maxSentenceChars: 50, // 一次落筆一句，上限 50 字
+  guestInkMax: 30,     // 訪客史官墨水上限 30（正式帳號 65）
 };
 const PRESET_COUNTRIES = ["天衡帝國", "霧海聯邦", "熾炎聯邦", "蒼瀾王國", "玄霜公國", "赤砂汗國", "青冥共和國", "星隕帝國", "潮汐群島", "嶽山王朝", "幽蘭公國", "鐵壁聯邦", "流火王國", "雪原部落聯盟", "珊瑚海國", "暮光帝國", "風暴公國", "玉京王朝", "荒原汗國", "雲海仙國"];
 const LEGACY_REAL_COUNTRIES = ["台灣","中國","日本","韓國","美國","英國","法國","德國","印度","越南","泰國","菲律賓","印尼","馬來西亞","新加坡","香港","澳門","加拿大","澳洲","巴西"];
@@ -150,15 +151,17 @@ function ensureCountry(name) {
   return c;
 }
 
+const inkMaxFor = user => user.guest ? RULES.guestInkMax : RULES.inkMax;
 function refillInk(user) {
   // 墨水自動回復：每 inkRegenMs 回 1 點，約 2 分鐘回滿
   const t = now();
   if (!user.inkUpdatedAt) { user.inkUpdatedAt = t; return; }
-  if (user.ink >= RULES.inkMax) { user.ink = RULES.inkMax; user.inkUpdatedAt = t; return; }
+  const cap = inkMaxFor(user);
+  if (user.ink >= cap) { user.ink = cap; user.inkUpdatedAt = t; return; }
   const gained = Math.floor((t - user.inkUpdatedAt) / RULES.inkRegenMs);
   if (gained > 0) {
-    user.ink = Math.min(RULES.inkMax, user.ink + gained);
-    user.inkUpdatedAt = user.ink >= RULES.inkMax ? t : user.inkUpdatedAt + gained * RULES.inkRegenMs;
+    user.ink = Math.min(cap, user.ink + gained);
+    user.inkUpdatedAt = user.ink >= cap ? t : user.inkUpdatedAt + gained * RULES.inkRegenMs;
     saveDb();
   }
 }
@@ -172,13 +175,15 @@ function countryStats(name) {
   const ranking = Object.entries(byUser).map(([username, chars]) => ({
     username, chars,
     displayName: db.users[username]?.displayName || username,
+    guest: !!db.users[username]?.guest,
   })).sort((a, b) => b.chars - a.chars);
+  const emperor = ranking.find(r => !r.guest && r.chars >= 10) || null; // 訪客不能當皇帝
   return {
     name, startYear: c.startYear,
     year: c.startYear + Math.floor(total / RULES.charsPerYear),
     totalChars: total,
     toNextYear: RULES.charsPerYear - (total % RULES.charsPerYear),
-    emperor: ranking[0] && ranking[0].chars >= 10 ? ranking[0] : null,
+    emperor,
     ranking: ranking.slice(0, 50),
     edict: db.edicts[name] || null,
   };
@@ -196,9 +201,9 @@ function publicUser(user) {
   const stats = countryStats(user.country);
   const isEmperor = stats.emperor && stats.emperor.username === user.username;
   return {
-    username: user.username, displayName: user.displayName, country: user.country,
-    ink: user.ink, inkMax: RULES.inkMax, inkRegenMs: RULES.inkRegenMs, totalChars: user.totalChars,
-    title: isEmperor ? "皇帝" : titleFor(user.totalChars), isEmperor: !!isEmperor,
+    username: user.username, displayName: user.displayName, country: user.country, guest: !!user.guest,
+    ink: user.ink, inkMax: inkMaxFor(user), inkRegenMs: RULES.inkRegenMs, totalChars: user.totalChars,
+    title: isEmperor ? "皇帝" : user.guest ? "訪客史官" : titleFor(user.totalChars), isEmperor: !!isEmperor,
     cooldownUntil: user.lastWriteAt ? user.lastWriteAt + RULES.cooldownMs : 0,
     promo: user.promo || null,
     promoBonusClaimedToday: user.promoBonusDate === taipeiDate(),
@@ -206,7 +211,7 @@ function publicUser(user) {
 }
 function leaderboard() {
   return Object.values(db.users)
-    .map(u => ({ username: u.username, displayName: u.displayName, country: u.country, chars: u.totalChars, title: titleFor(u.totalChars) }))
+    .map(u => ({ username: u.username, displayName: u.displayName, country: u.country, chars: u.totalChars, guest: !!u.guest, title: u.guest ? "訪客史官" : titleFor(u.totalChars) }))
     .filter(u => u.chars > 0)
     .sort((a, b) => b.chars - a.chars).slice(0, 100);
 }
@@ -230,6 +235,7 @@ function readBody(req) {
     req.on("end", () => { try { resolve(data ? JSON.parse(data) : {}); } catch { reject(new Error("bad json")); } });
   });
 }
+const guestCreates = {}; // IP -> 訪客建立時間（限流，防洗身分）
 const graphemes = s => [...new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(s)].map(x => x.segment);
 
 async function api(req, res, url) {
@@ -266,6 +272,30 @@ async function api(req, res, url) {
     return send(res, 200, { token: newSession(u), me: publicUser(db.users[u]) });
   }
 
+  if (url.pathname === "/api/guest" && req.method === "POST") {
+    // 免註冊試寫：填名字就能寫，身分牌（session token）存在瀏覽器。
+    // 訪客墨水上限 30、不能當皇帝/宣傳/檢舉；綁定帳號後字數全保留。
+    const { displayName, country } = await readBody(req);
+    let dn = String(displayName || "").trim().slice(0, 16);
+    const ctry = String(country || "天衡帝國").trim().slice(0, 12) || "天衡帝國";
+    if (!dn) return send(res, 400, { error: "先填你的史官名字" });
+    if (isRealCountry(ctry)) return send(res, 400, { error: "這是架空歷史，請選虛構國度，或自訂一個架空國家" });
+    const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+    const t = now();
+    guestCreates[ip] = (guestCreates[ip] || []).filter(x => t - x < 3600000);
+    if (guestCreates[ip].length >= 8) return send(res, 429, { error: "訪客身分建立太頻繁，稍等一下，或直接註冊正式帳號" });
+    guestCreates[ip].push(t);
+    if (Object.values(db.users).some(u => u.displayName === dn)) {
+      let n; do { n = 10 + Math.floor(Math.random() * 90); } while (Object.values(db.users).some(u => u.displayName === dn + "#" + n));
+      dn = dn + "#" + n;
+    }
+    ensureCountry(ctry);
+    const u = "guest_" + crypto.randomBytes(6).toString("hex");
+    db.users[u] = { username: u, displayName: dn, guest: true, country: ctry, ink: RULES.guestInkMax, inkUpdatedAt: t, totalChars: 0, lastWriteAt: 0, promo: null, promoBonusDate: null, createdAt: t };
+    saveDb();
+    return send(res, 200, { token: newSession(u), me: publicUser(db.users[u]) });
+  }
+
   if (url.pathname === "/api/login" && req.method === "POST") {
     const { username, password } = await readBody(req);
     const user = db.users[String(username || "").trim().toLowerCase()];
@@ -276,6 +306,26 @@ async function api(req, res, url) {
   if (!me) return send(res, 401, { error: "要先登入才能寫" });
   refillInk(me);
   const body = req.method === "POST" ? await readBody(req) : {};
+
+  if (url.pathname === "/api/claim" && req.method === "POST") {
+    // 訪客綁定正式帳號：字數、國家、墨水全保留，墨水上限升到 65
+    if (!me.guest) return send(res, 400, { error: "你已經是正式帳號了" });
+    const u = String(body.username || "").trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,20}$/.test(u)) return send(res, 400, { error: "帳號要 3–20 個英文小寫、數字或底線" });
+    if (String(body.password || "").length < 6) return send(res, 400, { error: "密碼至少 6 個字" });
+    if (db.users[u]) return send(res, 409, { error: "這個帳號已經有人用了" });
+    const old = me.username;
+    const { salt, hash } = hashPassword(String(body.password));
+    delete db.users[old];
+    me.username = u; me.guest = false; me.salt = salt; me.hash = hash;
+    db.users[u] = me;
+    for (const e of db.entries) if (e.username === old) e.username = u;
+    for (const s of Object.values(db.sessions)) if (s.username === old) s.username = u;
+    saveDb();
+    return send(res, 200, { me: publicUser(me) });
+  }
+  if (me.guest && ["/api/promo", "/api/edict", "/api/report", "/api/hide"].includes(url.pathname))
+    return send(res, 403, { error: "訪客史官不能用這個功能，綁定正式帳號就能用了（寫過的字會保留）" });
 
   if (url.pathname === "/api/write" && req.method === "POST") {
     // 一次打一整句落筆，落筆後冷卻 5 秒；墨水照字數扣
