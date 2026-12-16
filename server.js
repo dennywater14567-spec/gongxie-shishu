@@ -38,7 +38,7 @@ const isRealCountry = name => LEGACY_REAL_COUNTRIES.includes(String(name||"").tr
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || "";
 const USE_SUPABASE = !!(SUPABASE_URL && SUPABASE_KEY);
-const emptyDb = () => ({ users: {}, sessions: {}, entries: [], countries: {}, edicts: {}, seq: 0 });
+const emptyDb = () => ({ users: {}, sessions: {}, entries: [], countries: {}, edicts: {}, seq: 0, announcements: [], suggestions: [], academies: {}, boss: null });
 let db = emptyDb();
 let saveTimer = null;
 let saveChain = Promise.resolve();
@@ -105,6 +105,8 @@ async function initDb() {
       db.entries = db.entries.filter(e => e.country !== n); }
   }
   for (const u of Object.values(db.users)) if (isRealCountry(u.country)) u.country = PRESET_COUNTRIES[0];
+  db.announcements ||= []; db.suggestions ||= []; db.academies ||= {}; db.boss ||= null;
+  for (const u of Object.values(db.users)) ensureUserFields(u);
   PRESET_COUNTRIES.forEach(ensureCountry);
   saveDb();
 }
@@ -185,9 +187,26 @@ function countryStats(name) {
     toNextYear: RULES.charsPerYear - (total % RULES.charsPerYear),
     emperor,
     ranking: ranking.slice(0, 50),
-    edict: db.edicts[name] || null,
+    edict: db.edicts[name] || null, dynasty: Math.floor((c.startYear + Math.floor(total / RULES.charsPerYear) - 1)/100)+1, power: total,
   };
 }
+function ensureUserFields(u){
+  u.coins ??= 0; u.extraInk ??= 0; u.signinDay ??= 0; u.lastSigninDate ??= null;
+  u.items ??= {}; u.academy ??= null; u.banned ??= false; u.monsterHp ??= 0; u.lastMonsterAt ??= 0;
+  u.lastWelfareDate ??= null; u.levelRewarded ??= 0;
+  u.attrs ??= { 文采: 1+Math.floor(Math.random()*20), 運氣: 1+Math.floor(Math.random()*20), 魅力: 1+Math.floor(Math.random()*20) };
+  return u;
+}
+const levelFor = chars => Math.floor(chars/50)+1;
+const ADMIN_USER = process.env.ADMIN_USER || "denny3072";
+const SIGNIN_REWARDS = [10,25,50,50,100,125,225];
+const SHOP = {
+  ink_bottle:{name:"墨水瓶",price:20,desc:"+30 額外墨水"},
+  ink_barrel:{name:"墨水桶",price:80,desc:"+150 額外墨水"},
+  rename_card:{name:"改名卡",price:50,desc:"改一次顯示名稱"},
+  promo_pin:{name:"宣傳置頂",price:100,desc:"宣傳欄置頂 7 天"},
+};
+const BANNED_WORDS = ["幹你娘","操你媽","去死","白癡","智障"];
 function titleFor(chars) {
   if (chars >= 1000) return "帝師";
   if (chars >= 300) return "丞相";
@@ -207,6 +226,11 @@ function publicUser(user) {
     cooldownUntil: user.lastWriteAt ? user.lastWriteAt + RULES.cooldownMs : 0,
     promo: user.promo || null,
     promoBonusClaimedToday: user.promoBonusDate === taipeiDate(),
+    coins: user.coins||0, extraInk: user.extraInk||0, level: levelFor(user.totalChars),
+    attrs: user.attrs, academy: user.academy, items: user.items||{},
+    isAdmin: user.username===ADMIN_USER, banned: !!user.banned,
+    signinDay: user.signinDay||0, signedToday: user.lastSigninDate===taipeiDate(),
+    welfareClaimedToday: user.lastWelfareDate===taipeiDate(),
   };
 }
 function leaderboard() {
@@ -238,6 +262,14 @@ function readBody(req) {
 const guestCreates = {}; // IP -> 訪客建立時間（限流，防洗身分）
 const graphemes = s => [...new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(s)].map(x => x.segment);
 
+function currentBoss(){
+  const hour = Math.floor(now()/3600000);
+  if(!db.boss || db.boss.hour!==hour){
+    const names=["墨龍","史書守護者","亂世魔王","焚書暴君","時空巨獸"];
+    db.boss={hour,name:names[hour%names.length],hp:1000,maxHp:1000,attackers:{}};
+  }
+  return {name:db.boss.name,hp:db.boss.hp,maxHp:db.boss.maxHp,attackers:Object.keys(db.boss.attackers).length};
+}
 async function api(req, res, url) {
   if (req.method === "OPTIONS") return send(res, 204, {});
   const me = authUser(req);
@@ -252,7 +284,13 @@ async function api(req, res, url) {
       const s = countryStats(n);
       return { name: n, year: s.year, totalChars: s.totalChars, emperor: s.emperor?.displayName || null };
     }).sort((a, b) => b.totalChars - a.totalChars);
-    return send(res, 200, { rules: RULES, countries, country: stats, entries, leaderboard: leaderboard(), promos: promoWall(), me: me ? publicUser(me) : null, serverTime: now() });
+    const allEntries = asked==="__all__" ? db.entries.filter(e=>!e.hidden&&!e.system).slice(-3000).map(e=>({id:e.id,char:e.char,displayName:e.displayName,at:e.at,system:false,country:e.country})) : null;
+    return send(res, 200, { rules: RULES, countries, country: stats, entries, allEntries,
+      announcements: (db.announcements||[]).slice(-5).reverse(),
+      suggestions: (db.suggestions||[]).slice(-20).reverse(),
+      academies: Object.values(db.academies||{}).map(a=>({name:a.name,leader:a.leader,members:a.members.length,pool:a.pool,level:a.level})),
+      boss: currentBoss(), shop: SHOP, signinRewards: SIGNIN_REWARDS,
+      leaderboard: leaderboard(), promos: promoWall(), me: me ? publicUser(me) : null, serverTime: now() });
   }
 
   if (url.pathname === "/api/register" && req.method === "POST") {
@@ -267,7 +305,7 @@ async function api(req, res, url) {
     if (db.users[u]) return send(res, 409, { error: "這個帳號已經有人用了" });
     ensureCountry(ctry);
     const { salt, hash } = hashPassword(String(password));
-    db.users[u] = { username: u, displayName: dn, salt, hash, country: ctry, ink: RULES.inkStart, inkUpdatedAt: now(), totalChars: 0, lastWriteAt: 0, promo: null, promoBonusDate: null, createdAt: now() };
+    db.users[u] = ensureUserFields({ username: u, displayName: dn, salt, hash, country: ctry, ink: RULES.inkStart, inkUpdatedAt: now(), totalChars: 0, lastWriteAt: 0, promo: null, promoBonusDate: null, createdAt: now() });
     saveDb();
     return send(res, 200, { token: newSession(u), me: publicUser(db.users[u]) });
   }
@@ -291,7 +329,7 @@ async function api(req, res, url) {
     }
     ensureCountry(ctry);
     const u = "guest_" + crypto.randomBytes(6).toString("hex");
-    db.users[u] = { username: u, displayName: dn, guest: true, country: ctry, ink: RULES.guestInkMax, inkUpdatedAt: t, totalChars: 0, lastWriteAt: 0, promo: null, promoBonusDate: null, createdAt: t };
+    db.users[u] = ensureUserFields({ username: u, displayName: dn, guest: true, country: ctry, ink: RULES.guestInkMax, inkUpdatedAt: t, totalChars: 0, lastWriteAt: 0, promo: null, promoBonusDate: null, createdAt: t });
     saveDb();
     return send(res, 200, { token: newSession(u), me: publicUser(db.users[u]) });
   }
@@ -335,15 +373,20 @@ async function api(req, res, url) {
     if (chars.length > RULES.maxSentenceChars) return send(res, 400, { error: `一句最多 ${RULES.maxSentenceChars} 字，你打了 ${chars.length} 字` });
     const wait = me.lastWriteAt + RULES.cooldownMs - now();
     if (wait > 0) return send(res, 429, { error: `還要等 ${(wait / 1000).toFixed(1)} 秒才能再次落筆`, waitMs: wait });
+    if (me.banned) return send(res, 403, { error: "你已被管理員封禁，不能落筆" });
+    if (BANNED_WORDS.some(w=>text.includes(w))) return send(res, 400, { error: "AI 審核：這句話含有不當用語，換個說法吧" });
     const cost = chars.length * RULES.inkCostPerChar;
-    if (me.ink < cost) return send(res, 403, { error: `墨水不夠：這句 ${chars.length} 字要 ${cost} 墨水，你剩 ${me.ink}。墨水約 2 分鐘回滿，稍等一下，或用宣傳補墨` });
+    if (me.ink + (me.extraInk||0) < cost) return send(res, 403, { error: `墨水不夠：這句 ${chars.length} 字要 ${cost} 墨水，你剩 ${me.ink}＋額外 ${me.extraInk||0}。墨水約 2 分鐘回滿，或簽到/打怪拿額外墨水` });
     const recent = countryEntries(me.country).slice(-12).map(e => e.char).join("");
     if (BANNED.some(b => (recent + text).toLowerCase().includes(b))) return send(res, 400, { error: "史書裡不能寫網址，宣傳請用宣傳欄" });
     if (chars.length >= 5 && chars.every(c => c === chars[0])) return send(res, 400, { error: "同一個字連寫太多次了，換句話吧（防止內容暴走）" });
     const before = countryStats(me.country);
     const at = now();
     for (const ch of chars) db.entries.push({ id: ++db.seq, country: me.country, char: ch, username: me.username, displayName: me.displayName, at, system: false, hidden: false, reports: [] });
-    me.ink -= cost; me.inkUpdatedAt = at;
+    const fromInk = Math.min(me.ink, cost); me.ink -= fromInk; me.extraInk = (me.extraInk||0) - (cost - fromInk); me.inkUpdatedAt = at;
+    me.coins = (me.coins||0) + Math.floor(chars.length/10); // 每寫 10 字得 1 金錢
+    const lv = levelFor(me.totalChars + chars.length);
+    if (lv > (me.levelRewarded||0)) { me.extraInk += 25*(lv-(me.levelRewarded||0)); me.levelRewarded = lv; } // 升級得 25 額外墨水
     me.totalChars += chars.length;
     me.lastWriteAt = at;
     saveDb();
@@ -405,6 +448,123 @@ async function api(req, res, url) {
     ensureCountry(ctry);
     me.country = ctry; saveDb();
     return send(res, 200, { me: publicUser(me) });
+  }
+
+  // ===== 大更新：簽到/商店/打怪/Boss/拼手氣/書院/建議/福利/管理員 =====
+  if (url.pathname === "/api/signin" && req.method === "POST") {
+    if (me.lastSigninDate === taipeiDate()) return send(res, 400, { error: "今天已經簽到過了" });
+    const yesterday = taipeiDate(now()-86400000);
+    me.signinDay = me.lastSigninDate === yesterday ? (me.signinDay % 7) + 1 : 1;
+    const reward = SIGNIN_REWARDS[me.signinDay-1];
+    me.extraInk = (me.extraInk||0) + reward; me.lastSigninDate = taipeiDate(); saveDb();
+    return send(res, 200, { day: me.signinDay, reward, me: publicUser(me) });
+  }
+  if (url.pathname === "/api/welfare" && req.method === "POST") {
+    if (me.lastWelfareDate === taipeiDate()) return send(res, 400, { error: "今天的福利領過了" });
+    me.lastWelfareDate = taipeiDate(); me.coins=(me.coins||0)+10; me.extraInk=(me.extraInk||0)+15; saveDb();
+    return send(res, 200, { me: publicUser(me) });
+  }
+  if (url.pathname === "/api/shop" && req.method === "POST") {
+    const item = SHOP[body.item]; if (!item) return send(res, 400, { error: "沒有這個道具" });
+    if ((me.coins||0) < item.price) return send(res, 403, { error: `金錢不夠：要 ${item.price}，你有 ${me.coins||0}。打怪和寫史都能賺金錢` });
+    me.coins -= item.price;
+    if (body.item==="ink_bottle") me.extraInk=(me.extraInk||0)+30;
+    else if (body.item==="ink_barrel") me.extraInk=(me.extraInk||0)+150;
+    else { me.items=me.items||{}; me.items[body.item]=(me.items[body.item]||0)+1;
+      if(body.item==="promo_pin") me.promoPinUntil = now()+7*86400000; }
+    saveDb(); return send(res, 200, { me: publicUser(me) });
+  }
+  if (url.pathname === "/api/rename" && req.method === "POST") {
+    if (!(me.items?.rename_card>0)) return send(res, 403, { error: "沒有改名卡，去商店買一張" });
+    const dn = String(body.displayName||"").trim().slice(0,16);
+    if (!dn) return send(res, 400, { error: "要填新名字" });
+    me.items.rename_card--; me.displayName = dn; saveDb();
+    return send(res, 200, { me: publicUser(me) });
+  }
+  if (url.pathname === "/api/monster" && req.method === "POST") {
+    if (now() - (me.lastMonsterAt||0) < 3000) return send(res, 429, { error: "打太快了，喘口氣" });
+    me.lastMonsterAt = now();
+    if (!me.monsterHp || me.monsterHp<=0) me.monsterHp = 20 + Math.floor(Math.random()*31);
+    const dmg = 5 + Math.floor(Math.random()*11) + Math.floor((me.attrs?.文采||10)/4);
+    me.monsterHp -= dmg;
+    let reward = 0;
+    if (me.monsterHp<=0) { reward = 1+Math.floor(Math.random()*25); me.coins=(me.coins||0)+reward; me.monsterHp=0; }
+    saveDb();
+    return send(res, 200, { dmg, monsterHp: Math.max(0,me.monsterHp), reward, me: publicUser(me) });
+  }
+  if (url.pathname === "/api/boss" && req.method === "POST") {
+    const boss = currentBoss();
+    if (boss.hp<=0) return send(res, 400, { error: "這小時的 Boss 已被打倒，下一小時刷新" });
+    if ((me.extraInk||0) < 10) return send(res, 403, { error: "打 Boss 要 10 額外墨水，簽到可以拿" });
+    me.extraInk -= 10;
+    const dmg = 20 + Math.floor(Math.random()*41);
+    db.boss.hp = Math.max(0, db.boss.hp - dmg);
+    db.boss.attackers[me.username] = (db.boss.attackers[me.username]||0)+dmg;
+    let reward = 0;
+    if (db.boss.hp<=0) { reward = 100; me.coins=(me.coins||0)+reward; me.extraInk+=50; }
+    saveDb();
+    return send(res, 200, { dmg, boss: currentBoss(), reward, me: publicUser(me) });
+  }
+  if (url.pathname === "/api/gamble" && req.method === "POST") {
+    const stake = Math.floor(Number(body.stake)||0);
+    if (stake<=0 || stake>(me.extraInk||0)) return send(res, 400, { error: "下注額外墨水不對" });
+    me.extraInk -= stake;
+    const win = Math.random() < 0.25;
+    if (win) me.extraInk += stake*4;
+    saveDb();
+    return send(res, 200, { win, stake, me: publicUser(me) });
+  }
+  if (url.pathname === "/api/suggest" && req.method === "POST") {
+    const text = String(body.text||"").trim().slice(0,200);
+    if (!text) return send(res, 400, { error: "建議不能空白" });
+    db.suggestions.push({ by: me.displayName, text, at: now() });
+    db.suggestions = db.suggestions.slice(-100); saveDb();
+    return send(res, 200, { ok: true });
+  }
+  if (url.pathname === "/api/academy" && req.method === "POST") {
+    const action = body.action;
+    if (action==="create") {
+      const name = String(body.name||"").trim().slice(0,12);
+      if (!name) return send(res, 400, { error: "書院要取名字" });
+      if (db.academies[name]) return send(res, 409, { error: "這間書院已經存在" });
+      if (me.academy) return send(res, 400, { error: "你已經有書院了" });
+      db.academies[name] = { name, leader: me.displayName, members:[me.username], pool:0, level:1 };
+      me.academy = name;
+    } else if (action==="join") {
+      const a = db.academies[body.name]; if (!a) return send(res, 404, { error: "找不到這間書院" });
+      if (me.academy) return send(res, 400, { error: "你已經有書院了" });
+      a.members.push(me.username); me.academy = a.name;
+    } else if (action==="donate") {
+      const a = db.academies[me.academy]; if (!a) return send(res, 400, { error: "你還沒有書院" });
+      const amt = Math.floor(Number(body.amount)||0);
+      if (amt<=0 || amt>(me.extraInk||0)) return send(res, 400, { error: "捐獻額外墨水不對" });
+      me.extraInk -= amt; a.pool += amt; a.level = 1+Math.floor(a.pool/200);
+    } else if (action==="withdraw") {
+      const a = db.academies[me.academy]; if (!a) return send(res, 400, { error: "你還沒有書院" });
+      const amt = Math.floor(Number(body.amount)||0);
+      if (amt<=0 || amt>a.pool) return send(res, 400, { error: "書院墨池不夠" });
+      a.pool -= amt; me.extraInk=(me.extraInk||0)+amt;
+    } else return send(res, 400, { error: "unknown action" });
+    saveDb(); return send(res, 200, { me: publicUser(me) });
+  }
+  if (url.pathname.startsWith("/api/admin/") && req.method === "POST") {
+    if (me.username !== ADMIN_USER) return send(res, 403, { error: "只有管理員能用" });
+    if (url.pathname==="/api/admin/announce") {
+      const text=String(body.text||"").trim().slice(0,200);
+      if(!text) return send(res,400,{error:"公告不能空白"});
+      db.announcements.push({text,at:now()}); db.announcements=db.announcements.slice(-20);
+    } else if (url.pathname==="/api/admin/grant") {
+      const t=db.users[String(body.username||"").toLowerCase()];
+      if(!t) return send(res,404,{error:"找不到這個帳號"});
+      ensureUserFields(t);
+      t.coins=(t.coins||0)+(Math.floor(Number(body.coins)||0));
+      t.extraInk=(t.extraInk||0)+(Math.floor(Number(body.extraInk)||0));
+    } else if (url.pathname==="/api/admin/ban") {
+      const t=db.users[String(body.username||"").toLowerCase()];
+      if(!t) return send(res,404,{error:"找不到這個帳號"});
+      t.banned = body.banned!==false;
+    } else return send(res,404,{error:"not found"});
+    saveDb(); return send(res,200,{ok:true});
   }
 
   return send(res, 404, { error: "not found" });

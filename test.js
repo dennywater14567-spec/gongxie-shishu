@@ -78,6 +78,22 @@ const { server, initDb } = require("./server.js");
   assert.equal(r.j.me.username, "guest_now_real");
   console.log("✓ 訪客綁定帳號：字數保留、墨水上限 65、排行榜身分延續");
 
+  // 大更新：簽到/福利/打怪/商店/拼手氣/書院/建議/管理員
+  r = await call("/api/signin", {}, token);
+  assert.equal(r.status, 200); assert.equal(r.j.reward, 10); assert.equal(r.j.me.extraInk >= 10, true);
+  r = await call("/api/signin", {}, token); assert.equal(r.status, 400, "同日不能重複簽到");
+  r = await call("/api/welfare", {}, token); assert.equal(r.status, 200);
+  r = await call("/api/monster", {}, token); assert.equal(r.status, 200); assert.ok(r.j.dmg > 0);
+  r = await call("/api/gamble", { stake: 5 }, token); assert.equal(r.status, 200);
+  r = await call("/api/academy", { action: "create", name: "測試書院" }, token);
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  r = await call("/api/suggest", { text: "想要地圖" }, token); assert.equal(r.status, 200);
+  r = await call("/api/admin/announce", { text: "hi" }, token);
+  assert.equal(r.status, 403, "非管理員不能發公告");
+  r = await call("/api/state?country=__all__", null, token);
+  assert.ok(Array.isArray(r.j.allEntries)); assert.ok(r.j.boss.hp > 0); assert.ok(r.j.announcements !== undefined);
+  console.log("✓ 大更新：簽到/福利/打怪/拼手氣/書院/建議/總歷史/Boss/管理員權限");
+
   server.close();
   console.log("\n全部測試通過");
 })().catch(e => { console.error("測試失敗", e); process.exit(1); });

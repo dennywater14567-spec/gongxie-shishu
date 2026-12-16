@@ -67,6 +67,7 @@ label{font-size:13px;color:var(--muted)}
   <h1>共寫史書</h1>
   <div class="sub">架空歷史 · 所有人共同編寫 · 一國一史 · 每 100 字推進一年</div>
   <div id="modeBanner"></div>
+  <div id="announce" style="display:none;margin:10px auto 0;max-width:860px;background:#fdf0d5;border:1px dashed var(--gold);border-radius:10px;padding:8px 12px;font-size:14px"></div>
 </header>
 <main>
   <section class="card">
@@ -105,6 +106,21 @@ label{font-size:13px;color:var(--muted)}
       <div style="font-size:13px;color:var(--muted);margin-bottom:10px">寫滿 10 字後，填 YT / IG 網址就能上宣傳欄，每日還能補 10 墨水（上限 65）。</div>
       <div id="promos"></div>
       <button class="ghost" id="promoBtn" style="width:100%">我要宣傳（填 YT / IG）</button>
+    </section>
+    <section class="card" id="playCard">
+      <h2>史官遊藝場</h2>
+      <div id="playBody" style="font-size:14px;line-height:2">載入中…</div>
+    </section>
+    <section class="card">
+      <h2>書院</h2>
+      <div id="academyBody" style="font-size:14px;line-height:1.9">載入中…</div>
+    </section>
+    <section class="card">
+      <h2>AI 建議欄</h2>
+      <div style="font-size:13px;color:var(--muted)">想要什麼功能？寫下來，管理員會看。AI 小提示：每天簽到拿額外墨水，寫滿 50 字升級再得 25。</div>
+      <input id="suggestInput" maxlength="200" placeholder="我想要…">
+      <button class="ghost" id="suggestBtn" style="width:100%">送出建議</button>
+      <div id="suggestList" style="font-size:13px;margin-top:8px"></div>
     </section>
     <section class="card rules">
       <h2>大規則</h2>
@@ -221,18 +237,19 @@ async function load(){
 function render(){
   if(!state)return;
   const c=state.country;
-  $("countries").innerHTML=state.countries.map(x=>`<button class="chip ${x.name===viewCountry?"on":""}" data-c="${esc(x.name)}">${esc(x.name)} <small>${x.year}年·${x.totalChars}字</small></button>`).join("");
+  if(state.announcements?.length){$("announce").style.display="block";$("announce").innerHTML="📣 <b>公告</b>："+esc(state.announcements[0].text)}
+  $("countries").innerHTML=`<button class="chip ${viewCountry==="__all__"?"on":""}" data-c="__all__">🌐 總歷史</button>`+state.countries.map(x=>`<button class="chip ${x.name===viewCountry?"on":""}" data-c="${esc(x.name)}">${esc(x.name)} <small>${x.year}年·${x.totalChars}字</small></button>`).join("");
   document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{viewCountry=b.dataset.c;localStorage.setItem("gongxie_country",viewCountry);load()});
   $("countryList").innerHTML=state.countries.map(x=>`<option value="${esc(x.name)}">`).join("");
-  $("cName").textContent=c.name;$("cYear").textContent=c.year;
-  $("cMeta").textContent=`共 ${c.totalChars} 字`+(c.emperor?` · 皇帝：${c.emperor.displayName}`:" · 尚無皇帝（本國第一且滿 10 字者登基）");
+  $("cName").textContent=viewCountry==="__all__"?"總歷史（所有國度）":c.name;$("cYear").textContent=c.year;
+  $("cMeta").textContent=`第${c.dynasty||1}朝 · 共 ${c.totalChars} 字`+(c.emperor?` · 皇帝：${c.emperor.displayName}`:" · 尚無皇帝（本國第一且滿 10 字者登基）");
   $("yearProg").style.width=((c.totalChars%100))+"%";
   $("yearHint").textContent=`再寫 ${c.toNextYear} 字，${c.name}就進入架空曆 ${c.year+1} 年`;
   if(c.edict){$("edict").style.display="block";$("edict").innerHTML=`📜 <b>皇帝詔令</b>（${esc(c.edict.by)}）：${esc(c.edict.text)}`}else $("edict").style.display="none";
   const myName=state.me?.displayName;
   // 一行一行寫：每次落筆的一句話獨立成一行
   const lines=[];
-  for(const e of state.entries){
+  for(const e of (viewCountry==="__all__"&&state.allEntries?state.allEntries:state.entries)){
     const last=lines[lines.length-1];
     const sameSentence=last&&last[0].system===e.system&&last[0].displayName===e.displayName&&(e.system||Math.abs(e.at-last[last.length-1].at)<2000);
     if(sameSentence)last.push(e);else lines.push([e]);
@@ -248,7 +265,55 @@ function render(){
       (state.me&&!state.me.guest&&!demo?` <a href="#" id="repLink">檢舉這個字</a>`:"");
     const r=$("repLink");if(r)r.onclick=async ev=>{ev.preventDefault();try{const j=await api("/api/report",{entryId:+s.dataset.id});toast(j.hidden?"已達 3 人檢舉，這個字被隱藏了":`已檢舉（${j.reports}/3）`);load()}catch(e){toast(e.message)}};
   });
-  renderMe();renderBoard();renderPromos();tickCooldown();
+  renderMe();renderBoard();renderPromos();renderPlay();tickCooldown();
+}
+async function act(path,body,okMsg){try{const j=await api(path,body||{});if(okMsg)toast(typeof okMsg==="function"?okMsg(j):okMsg);await load();return j}catch(e){toast(e.message)}}
+function renderPlay(){
+  const me=state.me, el=$("playBody"); if(!el)return;
+  const boss=state.boss||{};
+  if(!me){el.innerHTML="填史官名字開始寫之後，就能簽到、打怪、逛商店。";$("academyBody").innerHTML="";return}
+  el.innerHTML=`
+    <div>等級 <b>Lv.${me.level}</b> · 金錢 <b>${me.coins}</b> · 額外墨水 <b>${me.extraInk}</b>（無上限）</div>
+    <div style="color:var(--muted);font-size:13px">屬性 文采${me.attrs?.文采} 運氣${me.attrs?.運氣} 魅力${me.attrs?.魅力}（1~20）</div>
+    <div>簽到：${(state.signinRewards||[]).map((r,i)=>`<span class="ach ${me.signinDay>i?"":"lock"}">第${i+1}天 +${r}</span>`).join("")}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="ghost" id="signinBtn" ${me.signedToday?"disabled":""}>${me.signedToday?"今日已簽到":"每日簽到"}</button>
+      <button class="ghost" id="welfareBtn" ${me.welfareClaimedToday?"disabled":""}>${me.welfareClaimedToday?"福利已領":"領每日福利"}</button>
+      <button class="ghost" id="monsterBtn">⚔️ 打怪賺金錢</button>
+    </div>
+    <div>世界 Boss「${esc(boss.name||"")}」血量 ${boss.hp}/${boss.maxHp}（每小時刷新，打一次 10 額外墨水）
+      <button class="ghost" id="bossBtn">挑戰 Boss</button></div>
+    <div>拼手氣：押 <input id="gambleStake" type="number" min="1" value="10" style="width:80px;display:inline-block"> 額外墨水，25% 翻四倍
+      <button class="ghost" id="gambleBtn">拼了</button></div>
+    <div><b>商店</b>（金錢購買）<br>${Object.entries(state.shop||{}).map(([k,v])=>`<button class="ghost shopBtn" data-item="${k}" style="margin:2px">${v.name} ${v.price}金 · ${v.desc}</button>`).join("")}</div>
+    ${me.items?.rename_card?`<div><input id="renameInput" placeholder="新顯示名稱" style="width:60%;display:inline-block"> <button class="ghost" id="renameBtn">用改名卡</button></div>`:""}
+    ${me.isAdmin?`<div style="border-top:1px dashed var(--line);padding-top:8px"><b>管理員</b>
+      <input id="annInput" placeholder="公告內容"><button class="ghost" id="annBtn" style="width:100%">發公告</button>
+      <input id="grantUser" placeholder="帳號"><input id="grantCoins" type="number" placeholder="金錢" value="0"><input id="grantInk" type="number" placeholder="額外墨水" value="0">
+      <button class="ghost" id="grantBtn" style="width:100%">發福利給玩家</button>
+      <input id="banUser" placeholder="要封禁的帳號"><button class="ghost" id="banBtn" style="width:100%">封禁</button></div>`:""}`;
+  const on=(id,fn)=>{const b=$(id);if(b)b.onclick=fn};
+  on("signinBtn",()=>act("/api/signin",{},j=>`簽到第 ${j.day} 天，額外墨水 +${j.reward}`));
+  on("welfareBtn",()=>act("/api/welfare",{},"福利到帳：金錢 +10、額外墨水 +15"));
+  on("monsterBtn",()=>act("/api/monster",{},j=>j.reward?`打倒怪物！金錢 +${j.reward}`:`造成 ${j.dmg} 傷害，怪物剩 ${j.monsterHp} 血`));
+  on("bossBtn",()=>act("/api/boss",{},j=>j.reward?`Boss 倒下！金錢 +${j.reward}、額外墨水 +50`:`造成 ${j.dmg} 傷害`));
+  on("gambleBtn",()=>act("/api/gamble",{stake:+$("gambleStake").value},j=>j.win?`🎉 翻四倍！押 ${j.stake} 變 ${j.stake*4}`:"沒中，額外墨水被莊家收走了"));
+  document.querySelectorAll(".shopBtn").forEach(b=>b.onclick=()=>act("/api/shop",{item:b.dataset.item},"購買成功"));
+  on("renameBtn",()=>act("/api/rename",{displayName:$("renameInput").value},"改名成功"));
+  on("annBtn",()=>act("/api/admin/announce",{text:$("annInput").value},"公告已發"));
+  on("grantBtn",()=>act("/api/admin/grant",{username:$("grantUser").value,coins:+$("grantCoins").value,extraInk:+$("grantInk").value},"福利已發"));
+  on("banBtn",()=>act("/api/admin/ban",{username:$("banUser").value},"已封禁"));
+  const ac=$("academyBody");
+  ac.innerHTML=(me.academy?`你的書院：<b>${esc(me.academy)}</b><br>
+    <input id="donateAmt" type="number" value="10" style="width:90px;display:inline-block"> <button class="ghost" id="donateBtn">捐額外墨水進墨池</button>
+    <button class="ghost" id="withdrawBtn">從墨池領 10</button><br>`:
+    `<input id="academyName" placeholder="新書院名字" style="width:60%;display:inline-block"> <button class="ghost" id="academyCreate">創建書院</button><br>`)
+    + (state.academies||[]).map(a=>`${esc(a.name)} Lv.${a.level} · ${a.members} 人 · 墨池 ${a.pool} ${me.academy?"":`<button class="ghost joinAcademy" data-name="${esc(a.name)}">加入</button>`}`).join("<br>");
+  on("academyCreate",()=>act("/api/academy",{action:"create",name:$("academyName").value},"書院創建成功"));
+  on("donateBtn",()=>act("/api/academy",{action:"donate",amount:+$("donateAmt").value},"已捐進墨池"));
+  on("withdrawBtn",()=>act("/api/academy",{action:"withdraw",amount:10},"已領取"));
+  document.querySelectorAll(".joinAcademy").forEach(b=>b.onclick=()=>act("/api/academy",{action:"join",name:b.dataset.name},"已加入書院"));
+  $("suggestList").innerHTML=(state.suggestions||[]).slice(0,5).map(x=>`<div>· ${esc(x.text)} <small style="color:var(--muted)">— ${esc(x.by)}</small></div>`).join("");
 }
 function achievements(n){
   const list=[[1,"初落筆"],[10,"書生"],[35,"墨盡一日"],[50,"史官"],[100,"太史令"],[300,"丞相"],[1000,"帝師"]];
@@ -399,6 +464,7 @@ $("authGo").onclick=async()=>{
 };
 
 // ---------- promo ----------
+$("suggestBtn").onclick=()=>{if(!state.me)return toast("先填史官名字開始寫");act("/api/suggest",{text:$("suggestInput").value},"建議已送出")};
 $("promoBtn").onclick=()=>{if(!state.me){toast("先填史官名字開始寫，寫滿 10 字就能宣傳");$("meCard").scrollIntoView({behavior:"smooth"});return}
   if(state.me.guest){toast("訪客不能上宣傳欄，綁定正式帳號就能用了");return openAuth("claim")}
   $("pYt").value=state.me.promo?.yt||"";$("pIg").value=state.me.promo?.ig||"";$("pSlogan").value=state.me.promo?.slogan||"";
