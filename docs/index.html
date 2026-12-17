@@ -238,9 +238,9 @@ function render(){
   if(!state)return;
   const c=state.country;
   if(state.announcements?.length){$("announce").style.display="block";$("announce").innerHTML="📣 <b>公告</b>："+esc(state.announcements[0].text)}
-  $("countries").innerHTML=`<button class="chip ${viewCountry==="__all__"?"on":""}" data-c="__all__">🌐 總歷史</button>`+state.countries.map(x=>`<button class="chip ${x.name===viewCountry?"on":""}" data-c="${esc(x.name)}">${esc(x.name)} <small>${x.year}年·${x.totalChars}字</small></button>`).join("");
+  $("countries").innerHTML=`<button class="chip ${viewCountry==="__all__"?"on":""}" data-c="__all__">🌐 總歷史</button>`+state.countries.filter(x=>!x.name.startsWith("__")).map(x=>`<button class="chip ${x.name===viewCountry?"on":""}" data-c="${esc(x.name)}">${esc(x.name)} <small>${x.year}年·${x.totalChars}字</small></button>`).join("");
   document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{viewCountry=b.dataset.c;localStorage.setItem("gongxie_country",viewCountry);load()});
-  $("countryList").innerHTML=state.countries.map(x=>`<option value="${esc(x.name)}">`).join("");
+  $("countryList").innerHTML=state.countries.filter(x=>x.name!=="__all__").map(x=>`<option value="${esc(x.name)}">`).join("");
   $("cName").textContent=viewCountry==="__all__"?"總歷史（所有國度）":c.name;$("cYear").textContent=c.year;
   $("cMeta").textContent=`第${c.dynasty||1}朝 · 共 ${c.totalChars} 字`+(c.emperor?` · 皇帝：${c.emperor.displayName}`:" · 尚無皇帝（本國第一且滿 10 字者登基）");
   $("yearProg").style.width=((c.totalChars%100))+"%";

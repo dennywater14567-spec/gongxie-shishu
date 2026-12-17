@@ -26,7 +26,7 @@ const RULES = {
 const PRESET_COUNTRIES = ["天衡帝國", "霧海聯邦", "熾炎聯邦", "蒼瀾王國", "玄霜公國", "赤砂汗國", "青冥共和國", "星隕帝國", "潮汐群島", "嶽山王朝", "幽蘭公國", "鐵壁聯邦", "流火王國", "雪原部落聯盟", "珊瑚海國", "暮光帝國", "風暴公國", "玉京王朝", "荒原汗國", "雲海仙國"];
 const LEGACY_REAL_COUNTRIES = ["台灣","中國","日本","韓國","美國","英國","法國","德國","印度","越南","泰國","菲律賓","印尼","馬來西亞","新加坡","香港","澳門","加拿大","澳洲","巴西"];
 const BANNED = ["http://","https://","www."]; // 史書裡不放網址，宣傳走宣傳欄
-const isRealCountry = name => LEGACY_REAL_COUNTRIES.includes(String(name||"").trim());
+const isRealCountry = name => LEGACY_REAL_COUNTRIES.includes(String(name||"").trim()) || String(name||"").trim().startsWith("__");
 
 // ---------- storage ----------
 // Two modes:
@@ -104,6 +104,9 @@ async function initDb() {
     if (db.countries[n]) { delete db.countries[n]; delete db.edicts[n];
       db.entries = db.entries.filter(e => e.country !== n); }
   }
+  // 「總歷史」是檢視模式不是國家：清掉舊版誤建的 __all__ 假國家與其開卷文
+  if (db.countries["__all__"]) { delete db.countries["__all__"]; delete db.edicts["__all__"];
+    db.entries = db.entries.filter(e => e.country !== "__all__"); }
   for (const u of Object.values(db.users)) if (isRealCountry(u.country)) u.country = PRESET_COUNTRIES[0];
   db.announcements ||= []; db.suggestions ||= []; db.academies ||= {}; db.boss ||= null;
   for (const u of Object.values(db.users)) ensureUserFields(u);
@@ -137,6 +140,7 @@ function authUser(req) {
   return db.users[s.username] || null;
 }
 function ensureCountry(name) {
+  if (name === "__all__") return { name, startYear: 1 }; // 總歷史檢視模式，永不建國
   if (!db.countries[name]) db.countries[name] = { name, startYear: 1, createdAt: now() }; // 架空曆元年起
   const c = db.countries[name];
   if (c.startYear !== 1) c.startYear = 1; // 校正舊版西元年份
@@ -276,11 +280,19 @@ async function api(req, res, url) {
 
   if (url.pathname === "/api/state" && req.method === "GET") {
     const asked = url.searchParams.get("country");
-    const country = (asked && !isRealCountry(asked)) ? asked : (me?.country || "天衡帝國");
-    const stats = countryStats(country);
-    const entries = countryEntries(country).slice(-3000)
+    if (db.countries["__all__"]) { delete db.countries["__all__"]; db.entries = db.entries.filter(e=>e.country!=="__all__"); saveDb(); }
+    const isAll = asked === "__all__";
+    const country = (asked && !isAll && !isRealCountry(asked)) ? asked : (me?.country || "天衡帝國");
+    const allTotal = db.entries.filter(e => !e.hidden && !e.system).length;
+    const stats = isAll
+      ? { name: "總歷史", startYear: 1, year: 1 + Math.floor(allTotal / RULES.charsPerYear),
+          totalChars: allTotal, toNextYear: RULES.charsPerYear - (allTotal % RULES.charsPerYear),
+          emperor: null, ranking: [], edict: null,
+          dynasty: Math.floor(Math.floor(allTotal / RULES.charsPerYear) / 100) + 1, power: allTotal }
+      : countryStats(country);
+    const entries = isAll ? [] : countryEntries(country).slice(-3000)
       .map(e => ({ id: e.id, char: e.char, displayName: e.displayName, at: e.at, system: !!e.system }));
-    const countries = Object.keys(db.countries).map(n => {
+    const countries = Object.keys(db.countries).filter(n => n !== "__all__").map(n => {
       const s = countryStats(n);
       return { name: n, year: s.year, totalChars: s.totalChars, emperor: s.emperor?.displayName || null };
     }).sort((a, b) => b.totalChars - a.totalChars);
