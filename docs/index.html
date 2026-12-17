@@ -9,13 +9,18 @@
 <style>
 :root{--paper:#f4ead2;--paper2:#eaddba;--ink:#2b2118;--red:#9e2b25;--gold:#b8862b;--muted:#7a6a52;--card:#fbf5e3;--line:#d8c69a}
 *{box-sizing:border-box}body{margin:0;font-family:"Noto Serif TC","Songti TC",serif;background:radial-gradient(1200px 600px at 50% -100px,#fff8e1,var(--paper));color:var(--ink)}
-header{text-align:center;padding:22px 16px 8px}
-h1{margin:0;font-size:42px;letter-spacing:.35em;text-indent:.35em;color:var(--red)}
-.sub{color:var(--muted);margin-top:6px;font-size:14px;letter-spacing:.1em}
+header{position:sticky;top:0;z-index:15;background:rgba(251,245,227,.97);border-bottom:2px solid var(--red);padding:8px 12px 0;text-align:left}
+.topbar{display:flex;align-items:baseline;gap:10px;max-width:760px;margin:0 auto}
+h1{margin:0;font-size:24px;letter-spacing:.25em;color:var(--red);white-space:nowrap}
+.sub{color:var(--muted);font-size:12px;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav{display:flex;gap:2px;max-width:760px;margin:8px auto 0;overflow-x:auto;-webkit-overflow-scrolling:touch}
+nav button{flex:1 0 auto;font:inherit;font-size:15px;padding:9px 12px;border:0;border-bottom:3px solid transparent;background:none;color:var(--muted);cursor:pointer;white-space:nowrap}
+nav button.on{color:var(--red);font-weight:700;border-bottom-color:var(--red)}
 #modeBanner{display:none;margin:10px auto 0;max-width:860px;background:#fff3cd;border:1px solid var(--gold);border-radius:10px;padding:8px 12px;font-size:13px}
-main{max-width:1060px;margin:0 auto;padding:12px 14px 90px;display:grid;grid-template-columns:1fr 320px;gap:14px}
-@media(max-width:820px){main{grid-template-columns:1fr}h1{font-size:32px}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 2px 10px rgba(90,70,30,.08)}
+main{max-width:760px;margin:0 auto;padding:10px 10px 40px;display:flex;flex-direction:column;gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+[data-panel]{display:none}
+[data-panel].show{display:block}
 .countries{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;-webkit-overflow-scrolling:touch}
 .chip{flex:0 0 auto;border:1px solid var(--line);background:#fffdf4;border-radius:999px;padding:7px 13px;cursor:pointer;font:inherit;font-size:14px}
 .chip.on{background:var(--red);color:#fff;border-color:var(--red)}
@@ -25,7 +30,7 @@ main{max-width:1060px;margin:0 auto;padding:12px 14px 90px;display:grid;grid-tem
 .progress{height:8px;background:var(--paper2);border-radius:99px;overflow:hidden;margin:8px 0 4px}
 .progress i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--red));transition:width .4s}
 #edict{display:none;background:#fdf0d5;border:1px dashed var(--gold);border-radius:10px;padding:8px 12px;margin:10px 0}
-#chronicle{font-size:21px;line-height:1.95;letter-spacing:.06em;word-break:break-all;min-height:220px;padding:8px 2px}
+#chronicle{font-size:18px;line-height:1.8;letter-spacing:.04em;word-break:break-all;min-height:160px;padding:6px 2px}
 #chronicle span{cursor:pointer;border-radius:4px}
 #chronicle span:hover{background:#f3dfae}
 #chronicle span.sys{color:var(--muted)}
@@ -59,18 +64,26 @@ label{font-size:13px;color:var(--muted)}
 .rules{font-size:13.5px;line-height:1.9;color:#57492f}
 .ach{display:inline-block;border:1px solid var(--gold);color:#8a6414;border-radius:999px;padding:2px 10px;margin:2px;font-size:12.5px;background:#fdf6dd}
 .ach.lock{opacity:.35;border-color:var(--line);color:var(--muted)}
-.side{display:flex;flex-direction:column;gap:14px}
+.side{display:contents}
+.writeRow{position:sticky;bottom:0;background:var(--card);padding:8px 0 2px}
 </style>
 </head>
 <body>
 <header>
-  <h1>共寫史書</h1>
-  <div class="sub">架空歷史 · 所有人共同編寫 · 一國一史 · 每 100 字推進一年</div>
+  <div class="topbar"><h1>共寫史書</h1><div class="sub">架空歷史 · 一國一史 · 每 100 字推進一年</div></div>
+  <nav id="mainNav">
+    <button data-nav="chronicle" class="on">📜 史書</button>
+    <button data-nav="me">👤 我的</button>
+    <button data-nav="diplomacy">⚔️ 外交</button>
+    <button data-nav="board">🏆 排行</button>
+    <button data-nav="play">🎲 遊藝場</button>
+    <button data-nav="more">⋯ 更多</button>
+  </nav>
   <div id="modeBanner"></div>
-  <div id="announce" style="display:none;margin:10px auto 0;max-width:860px;background:#fdf0d5;border:1px dashed var(--gold);border-radius:10px;padding:8px 12px;font-size:14px"></div>
+  <div id="announce" style="display:none;margin:8px auto;max-width:760px;background:#fdf0d5;border:1px dashed var(--gold);border-radius:10px;padding:8px 12px;font-size:14px"></div>
 </header>
 <main>
-  <section class="card">
+  <section class="card show" data-panel="chronicle">
     <div class="countries" id="countries"></div>
     <div class="yearRow">
       <div class="year"><span id="cName">天衡帝國</span> · 架空曆 <b id="cYear">—</b> 年</div>
@@ -90,15 +103,15 @@ label{font-size:13px;color:var(--muted)}
   </section>
 
   <aside class="side">
-    <section class="card" id="meCard">
+    <section class="card" id="meCard" data-panel="me">
       <h2>我的史官府</h2>
       <div id="meBody">填史官名字就能落筆，免註冊、不用 Google。</div>
     </section>
-    <section class="card">
+    <section class="card" data-panel="diplomacy">
       <h2>外交 · 國與國</h2>
       <div id="diplomacyBody" style="font-size:14px;line-height:1.9">載入中…</div>
     </section>
-    <section class="card">
+    <section class="card" data-panel="board">
       <h2>排行榜 · 誰編得多</h2>
       <div class="tabs">
         <button id="tabGlobal" class="on">天下總榜</button>
@@ -106,28 +119,28 @@ label{font-size:13px;color:var(--muted)}
       </div>
       <div id="board"></div>
     </section>
-    <section class="card">
+    <section class="card" data-panel="more">
       <h2>宣傳欄</h2>
       <div style="font-size:13px;color:var(--muted);margin-bottom:10px">寫滿 10 字後，填 YT / IG 網址就能上宣傳欄，每日還能補 10 墨水（上限 65）。</div>
       <div id="promos"></div>
       <button class="ghost" id="promoBtn" style="width:100%">我要宣傳（填 YT / IG）</button>
     </section>
-    <section class="card" id="playCard">
+    <section class="card" id="playCard" data-panel="play">
       <h2>史官遊藝場</h2>
       <div id="playBody" style="font-size:14px;line-height:2">載入中…</div>
     </section>
-    <section class="card">
+    <section class="card" data-panel="play">
       <h2>書院</h2>
       <div id="academyBody" style="font-size:14px;line-height:1.9">載入中…</div>
     </section>
-    <section class="card">
+    <section class="card" data-panel="more">
       <h2>AI 建議欄</h2>
       <div style="font-size:13px;color:var(--muted)">想要什麼功能？寫下來，管理員會看。AI 小提示：每天簽到拿額外墨水，寫滿 50 字升級再得 25。</div>
       <input id="suggestInput" maxlength="200" placeholder="我想要…">
       <button class="ghost" id="suggestBtn" style="width:100%">送出建議</button>
       <div id="suggestList" style="font-size:13px;margin-top:8px"></div>
     </section>
-    <section class="card rules">
+    <section class="card rules" data-panel="more">
       <h2>大規則</h2>
       一、這是<b>架空歷史</b>，不是真實歷史：國度、人物、事件皆為虛構，從架空曆元年開始，每個虛構國度一本史書，所有人共同編寫。<br>
       二、一個國家每寫滿 <b>100 字</b>，年份推進 1 年；本國第一名是<b>皇帝</b>，能下詔令、刪字治國。<br>
@@ -171,6 +184,12 @@ let token=localStorage.getItem("gongxie_token")||"";
 let state=null, viewCountry=localStorage.getItem("gongxie_country")||"天衡帝國";
 if(["台灣","中國","日本","韓國","美國","英國","法國","德國","印度","越南","泰國","菲律賓","印尼","馬來西亞","新加坡","香港","澳門","加拿大","澳洲","巴西"].includes(viewCountry))viewCountry="天衡帝國";
 let boardMode="global", demo=false, cooldownUntil=0;
+function showPanel(name){
+  document.querySelectorAll("[data-panel]").forEach(p=>p.classList.toggle("show",p.dataset.panel===name));
+  document.querySelectorAll("#mainNav button").forEach(b=>b.classList.toggle("on",b.dataset.nav===name));
+  window.scrollTo({top:0});
+}
+document.querySelectorAll("#mainNav button").forEach(b=>b.onclick=()=>showPanel(b.dataset.nav));
 
 // ---------- 本機試寫模式（只有後端連不上時，例如 GitHub Pages 尚未接後端） ----------
 const Demo={
@@ -379,7 +398,7 @@ function renderMe(){
     $("loginBtn").onclick=()=>openAuth("register");
     $("guestBtn").onclick=startGuest;
     $("guestName").addEventListener("keydown",e=>{if(e.key==="Enter")startGuest()});
-    $("writeHint").textContent="免註冊：右邊填史官名字就能落筆。打一整句（上限 50 字），落筆後 5 秒才能再寫，每字耗 1 墨水。";
+    $("writeHint").textContent="免註冊：點上方「我的」填史官名字就能落筆。打一整句（上限 50 字），落筆後 5 秒才能再寫，每字耗 1 墨水。";
     return;
   }
   cooldownUntil=me.cooldownUntil||0;
@@ -439,7 +458,7 @@ async function startGuest(){
   try{
     const j=await api("/api/guest",{displayName:name,country:viewCountry});
     token=j.token;localStorage.setItem("gongxie_token",token);
-    await load();toast(`歡迎，${j.me.displayName}，可以落筆了`);
+    await load();showPanel("chronicle");toast(`歡迎，${j.me.displayName}，可以落筆了`);
     $("charInput").focus();return true;
   }catch(e){toast(e.message);return false}
 }
@@ -448,7 +467,7 @@ async function doWrite(){
   if(!state.me){
     if(($("guestName")?.value||"").trim()){if(await startGuest()&&text)return doWrite();return}
     toast("先填史官名字，免註冊就能寫");
-    $("meCard").scrollIntoView({behavior:"smooth"});$("guestName")?.focus();return;
+    showPanel("me");$("guestName")?.focus();return;
   }
   if(!text){toast("先打一句話再落筆");return}
   if([...text].length>50){toast("一句最多 50 字");return}
@@ -508,13 +527,13 @@ $("authGo").onclick=async()=>{
       :await api("/api/login",{username,password});
     token=j.token;localStorage.setItem("gongxie_token",token);
     viewCountry=j.me.country;$("authModal").classList.remove("open");
-    await load();toast(`歡迎，${j.me.displayName} ${j.me.title}`);
+    await load();showPanel("chronicle");toast(`歡迎，${j.me.displayName} ${j.me.title}`);
   }catch(e){toast(e.message)}
 };
 
 // ---------- promo ----------
 $("suggestBtn").onclick=()=>{if(!state.me)return toast("先填史官名字開始寫");act("/api/suggest",{text:$("suggestInput").value},"建議已送出")};
-$("promoBtn").onclick=()=>{if(!state.me){toast("先填史官名字開始寫，寫滿 10 字就能宣傳");$("meCard").scrollIntoView({behavior:"smooth"});return}
+$("promoBtn").onclick=()=>{if(!state.me){toast("先填史官名字開始寫，寫滿 10 字就能宣傳");showPanel("me");return}
   if(state.me.guest){toast("訪客不能上宣傳欄，綁定正式帳號就能用了");return openAuth("claim")}
   $("pYt").value=state.me.promo?.yt||"";$("pIg").value=state.me.promo?.ig||"";$("pSlogan").value=state.me.promo?.slogan||"";
   $("promoModal").classList.add("open")};
