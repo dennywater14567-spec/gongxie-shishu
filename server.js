@@ -198,6 +198,8 @@ function ensureUserFields(u){
   u.coins ??= 0; u.extraInk ??= 0; u.signinDay ??= 0; u.lastSigninDate ??= null;
   u.items ??= {}; u.academy ??= null; u.banned ??= false; u.monsterHp ??= 0; u.lastMonsterAt ??= 0;
   u.lastWelfareDate ??= null; u.levelRewarded ??= 0;
+  u.lastTopicDate ??= null; u.lastDiplomacyDate ??= null;
+  u.newcomerRewarded ??= (u.totalChars || 0) >= 10; // 老玩家不補發新人獎勵
   u.attrs ??= { 文采: 1+Math.floor(Math.random()*20), 運氣: 1+Math.floor(Math.random()*20), 魅力: 1+Math.floor(Math.random()*20) };
   return u;
 }
@@ -211,6 +213,22 @@ const SHOP = {
   promo_pin:{name:"宣傳置頂",price:100,desc:"宣傳欄置頂 7 天"},
 };
 const BANNED_WORDS = ["幹你娘","操你媽","去死","白癡","智障"];
+const DAILY_TOPICS = [
+  "寫一場戰爭的開端","寫一位新皇帝登基","寫國家發現了寶藏","寫一場天災降臨",
+  "寫一位英雄誕生","寫鄰國使者來訪","寫一座新城市建成","寫宮廷裡的陰謀",
+  "寫百姓的日常生活","寫一場盛大的慶典","寫神秘的預言出現","寫將軍出征邊疆",
+  "寫商隊帶來遠方的消息","寫一場婚禮或聯姻",
+];
+function dailyTopic() {
+  const date = taipeiDate();
+  const seed = [...date].reduce((a, c) => a + c.charCodeAt(0), 0);
+  return { date, text: DAILY_TOPICS[seed % DAILY_TOPICS.length], reward: 30, minChars: 5 };
+}
+const DIPLOMACY_ACTIONS = {
+  war: { label: "宣戰", status: "戰爭", verb: "向", tail: "宣戰，兩國邊境烽火燃起" },
+  ally: { label: "結盟", status: "同盟", verb: "與", tail: "結為同盟，互通使者" },
+  marriage: { label: "聯姻", status: "聯姻", verb: "與", tail: "聯姻，兩國結為姻親" },
+};
 function titleFor(chars) {
   if (chars >= 1000) return "帝師";
   if (chars >= 300) return "丞相";
@@ -235,6 +253,8 @@ function publicUser(user) {
     isAdmin: user.username===ADMIN_USER, banned: !!user.banned,
     signinDay: user.signinDay||0, signedToday: user.lastSigninDate===taipeiDate(),
     welfareClaimedToday: user.lastWelfareDate===taipeiDate(),
+    topicDoneToday: user.lastTopicDate===taipeiDate(),
+    diplomacyDoneToday: user.lastDiplomacyDate===taipeiDate(),
   };
 }
 function leaderboard() {
@@ -302,6 +322,9 @@ async function api(req, res, url) {
       suggestions: (db.suggestions||[]).slice(-20).reverse(),
       academies: Object.values(db.academies||{}).map(a=>({name:a.name,leader:a.leader,members:a.members.length,pool:a.pool,level:a.level})),
       boss: currentBoss(), shop: SHOP, signinRewards: SIGNIN_REWARDS,
+      dailyTopic: dailyTopic(),
+      relations: Object.entries(db.relations || {}).map(([key, r]) => ({ countries: key.split("|"), ...r })),
+      diplomacyEvents: (db.diplomacyEvents || []).slice(-10).reverse(),
       leaderboard: leaderboard(), promos: promoWall(), me: me ? publicUser(me) : null, serverTime: now() });
   }
 
@@ -399,11 +422,44 @@ async function api(req, res, url) {
     me.coins = (me.coins||0) + Math.floor(chars.length/10); // 每寫 10 字得 1 金錢
     const lv = levelFor(me.totalChars + chars.length);
     if (lv > (me.levelRewarded||0)) { me.extraInk += 25*(lv-(me.levelRewarded||0)); me.levelRewarded = lv; } // 升級得 25 額外墨水
+    const rewards = [];
+    const topic = dailyTopic();
+    if (chars.length >= topic.minChars && me.lastTopicDate !== topic.date) {
+      me.lastTopicDate = topic.date; me.extraInk += topic.reward;
+      rewards.push(`完成每日史題「${topic.text}」，額外墨水 +${topic.reward}`);
+    }
+    if (!me.newcomerRewarded && me.totalChars + chars.length >= 10) {
+      me.newcomerRewarded = true; me.extraInk += 50; me.coins += 20;
+      rewards.push("寫滿 10 字！新人獎勵：額外墨水 +50、金錢 +20");
+    }
     me.totalChars += chars.length;
     me.lastWriteAt = at;
     saveDb();
     const after = countryStats(me.country);
-    return send(res, 200, { text, chars: chars.length, me: publicUser(me), country: after, yearAdvanced: after.year > before.year });
+    return send(res, 200, { text, chars: chars.length, rewards, me: publicUser(me), country: after, yearAdvanced: after.year > before.year });
+  }
+
+  if (url.pathname === "/api/diplomacy" && req.method === "POST") {
+    // 國與國互動：只有皇帝能發動，每天一次，事件記入外交欄並改變兩國關係
+    const target = String(body.target || "").trim();
+    const act = DIPLOMACY_ACTIONS[body.action];
+    if (!act) return send(res, 400, { error: "外交行動要是宣戰、結盟或聯姻" });
+    if (!target || target === me.country) return send(res, 400, { error: "要選一個別的國家" });
+    if (!db.countries[target]) return send(res, 404, { error: "沒有這個國家" });
+    const stats = countryStats(me.country);
+    if (!stats.emperor || stats.emperor.username !== me.username)
+      return send(res, 403, { error: `只有${me.country}的皇帝能發動外交（本國第一且滿 10 字者登基）` });
+    if (me.lastDiplomacyDate === taipeiDate())
+      return send(res, 429, { error: "今天已經發動過外交了，明天再來" });
+    me.lastDiplomacyDate = taipeiDate();
+    db.relations ||= {}; db.diplomacyEvents ||= [];
+    const key = [me.country, target].sort().join("|");
+    db.relations[key] = { status: act.status, at: now(), by: me.displayName };
+    const event = { from: me.country, to: target, action: body.action, status: act.status, by: me.displayName, at: now(),
+      text: `${me.country}皇帝${me.displayName}${act.verb}${target}${act.tail}。` };
+    db.diplomacyEvents.push(event);
+    saveDb();
+    return send(res, 200, { event, me: publicUser(me) });
   }
 
   if (url.pathname === "/api/promo" && req.method === "POST") {

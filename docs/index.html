@@ -81,6 +81,7 @@ label{font-size:13px;color:var(--muted)}
     <div id="edict"></div>
     <div id="chronicle">載入史書中…</div>
     <div id="charInfo">點任何一個字，可以看是誰寫的。</div>
+    <div id="topicBar" style="display:none;background:#fdf6dd;border:1px solid var(--gold);border-radius:10px;padding:8px 12px;margin-top:10px;font-size:14px"></div>
     <div class="writeRow">
       <input id="charInput" maxlength="60" placeholder="打一句話，例如：架空曆元年，天衡帝國建都於雲京。" autocomplete="off">
       <button class="act" id="writeBtn">落筆</button>
@@ -92,6 +93,10 @@ label{font-size:13px;color:var(--muted)}
     <section class="card" id="meCard">
       <h2>我的史官府</h2>
       <div id="meBody">填史官名字就能落筆，免註冊、不用 Google。</div>
+    </section>
+    <section class="card">
+      <h2>外交 · 國與國</h2>
+      <div id="diplomacyBody" style="font-size:14px;line-height:1.9">載入中…</div>
     </section>
     <section class="card">
       <h2>排行榜 · 誰編得多</h2>
@@ -265,9 +270,52 @@ function render(){
       (state.me&&!state.me.guest&&!demo?` <a href="#" id="repLink">檢舉這個字</a>`:"");
     const r=$("repLink");if(r)r.onclick=async ev=>{ev.preventDefault();try{const j=await api("/api/report",{entryId:+s.dataset.id});toast(j.hidden?"已達 3 人檢舉，這個字被隱藏了":`已檢舉（${j.reports}/3）`);load()}catch(e){toast(e.message)}};
   });
-  renderMe();renderBoard();renderPromos();renderPlay();tickCooldown();
+  renderMe();renderBoard();renderPromos();renderPlay();renderTopic();renderDiplomacy();tickCooldown();
 }
 async function act(path,body,okMsg){try{const j=await api(path,body||{});if(okMsg)toast(typeof okMsg==="function"?okMsg(j):okMsg);await load();return j}catch(e){toast(e.message)}}
+function renderTopic(){
+  const t=state.dailyTopic, el=$("topicBar"); if(!el)return;
+  if(!t||demo){el.style.display="none";return}
+  el.style.display="block";
+  const done=state.me?.topicDoneToday;
+  el.innerHTML=`✍️ <b>今日史題</b>：${esc(t.text)}（寫一句 ${t.minChars} 字以上，完成送額外墨水 +${t.reward}）${done?"　✅ 今天已完成":""}`;
+}
+function renderDiplomacy(){
+  const el=$("diplomacyBody"); if(!el)return;
+  if(demo){el.innerHTML="正式版才能外交。";return}
+  const me=state.me;
+  const rels=(state.relations||[]).map(r=>`<div>${esc(r.countries[0])} ⚔ ${esc(r.countries[1])}：<b>${esc(r.status)}</b></div>`).join("");
+  const events=(state.diplomacyEvents||[]).slice(0,5).map(e=>`<div style="color:var(--muted);font-size:13px">· ${esc(e.text)}</div>`).join("");
+  let controls="";
+  if(me?.isEmperor){
+    const others=state.countries.filter(c=>c.name!==me.country);
+    controls=`<div style="margin-top:8px">你是${esc(me.country)}皇帝，可以發動外交（每天一次）：</div>
+      <select id="dipTarget">${others.map(c=>`<option value="${esc(c.name)}">${esc(c.name)}${c.emperor?"（皇帝："+esc(c.emperor)+"）":"（尚無皇帝）"}</option>`).join("")}</select>
+      <div style="display:flex;gap:8px">
+        <button class="ghost dipBtn" data-act="war" style="flex:1" ${me.diplomacyDoneToday?"disabled":""}>⚔️ 宣戰</button>
+        <button class="ghost dipBtn" data-act="ally" style="flex:1" ${me.diplomacyDoneToday?"disabled":""}>🤝 結盟</button>
+        <button class="ghost dipBtn" data-act="marriage" style="flex:1" ${me.diplomacyDoneToday?"disabled":""}>💍 聯姻</button>
+      </div>${me.diplomacyDoneToday?'<div style="color:var(--muted);font-size:13px">今天已發動過外交，明天再來。</div>':""}`;
+  }else{
+    controls=`<div style="color:var(--muted);font-size:13px;margin-top:6px">成為本國皇帝（本國第一且滿 10 字）就能向別國宣戰、結盟或聯姻。</div>`;
+  }
+  el.innerHTML=(rels||'<div style="color:var(--muted)">天下太平，尚無外交事件。</div>')+events+controls;
+  document.querySelectorAll(".dipBtn").forEach(b=>b.onclick=async()=>{
+    const target=$("dipTarget").value;
+    if(!confirm(`確定要對${target}${b.textContent.trim()}嗎？`))return;
+    await act("/api/diplomacy",{target,action:b.dataset.act},j=>j.event.text);
+  });
+}
+function guideHtml(me){
+  const steps=[
+    [!!me,"填名字，選一個國家"],
+    [(me?.totalChars||0)>0,"寫下你的第一句"],
+    [(me?.totalChars||0)>=10,"寫滿 10 字，搶皇帝位（送額外墨水 +50、金錢 +20）"],
+  ];
+  if(me&&me.totalChars>=10)return "";
+  return `<div style="background:#fdf6dd;border:1px solid var(--gold);border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:14px;line-height:1.9">
+    <b>新手三步</b><br>${steps.map(([done,s])=>`${done?"✅":"⬜"} ${s}`).join("<br>")}</div>`;
+}
 function renderPlay(){
   const me=state.me, el=$("playBody"); if(!el)return;
   const boss=state.boss||{};
@@ -322,7 +370,7 @@ function achievements(n){
 function renderMe(){
   const me=state.me;
   if(!me){
-    $("meBody").innerHTML=`
+    $("meBody").innerHTML=guideHtml(null)+`
       <label>史官大名（免註冊，填名字就能寫）</label>
       <input id="guestName" maxlength="16" placeholder="例如：雲京史官" autocomplete="off">
       <button class="act" id="guestBtn" style="width:100%;height:52px;font-size:17px">免註冊開始寫</button>
@@ -335,7 +383,7 @@ function renderMe(){
     return;
   }
   cooldownUntil=me.cooldownUntil||0;
-  $("meBody").innerHTML=`
+  $("meBody").innerHTML=guideHtml(me)+`
     <div style="font-size:18px"><b>${esc(me.displayName)}</b> <span style="color:var(--red)">${esc(me.title)}</span></div>
     ${me.guest?`<button class="ghost" id="claimBtn" style="width:100%;margin-top:8px;border-color:var(--red);color:var(--red)">綁定正式帳號（墨水上限 65、能當皇帝）</button>`:""}
     <div style="color:var(--muted);font-size:13px">歸屬：${esc(me.country)} · 累計 ${me.totalChars} 字</div>
@@ -416,7 +464,8 @@ async function doWrite(){
   try{
     const j=await api("/api/write",{text});
     $("charInput").value="";viewCountry=state.me.country;
-    if(j.yearAdvanced)toast(`🎉 ${viewCountry}寫滿 100 字，進入架空曆 ${j.country.year} 年！`);
+    if(j.rewards?.length)toast("🎁 "+j.rewards.join("；"));
+    else if(j.yearAdvanced)toast(`🎉 ${viewCountry}寫滿 100 字，進入架空曆 ${j.country.year} 年！`);
     await load();
   }catch(e){toast(e.message);load()}
 }
